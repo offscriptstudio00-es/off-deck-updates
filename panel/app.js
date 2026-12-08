@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.7.0';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.8.0';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -334,13 +334,23 @@
   // Si una página tiene apps asociadas, salta a ella al usar esa app en el PC
   const normName = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   let lastFg = '';
+  const recentFg = [];
+  let autoFrom = null;
+  // Ventanas del propio sistema que no cuentan como "cambiar de app"
+  const IGNORE_FG = /^(explorer|searchhost|shellexperiencehost|startmenuexperiencehost|lockapp|offdeck|electron|applicationframehost|taskmgr)$/;
   on('fg', d => {
     const name = normName(d.name);
     if (!name || name === lastFg) return;
     lastFg = name;
+    if (!recentFg.includes(d.name)) { recentFg.unshift(d.name); recentFg.length = Math.min(recentFg.length, 14); }
     if (editing || !sheet.hidden || Date.now() - manualAt < 8000) return;
     const i = layout.pages.findIndex(p => String(p.apps || '').split(',').map(normName).some(a => a.length >= 3 && (name.includes(a) || a.includes(name))));
-    if (i >= 0 && i !== curPage) goPage(i);
+    if (i >= 0 && i !== curPage) { if (autoFrom == null) autoFrom = layout.pages[curPage] && layout.pages[curPage].id; goPage(i); }
+    else if (i < 0 && autoFrom != null && layout.autoBack !== false) {
+      // Al dejar esa app, vuelve a la página donde estabas (si no la has cambiado tú)
+      const back = layout.pages.findIndex(p => p.id === autoFrom); autoFrom = null;
+      if (back >= 0 && !IGNORE_FG.test(name)) goPage(back);
+    }
   });
 
   function openPages() {
@@ -353,10 +363,15 @@
             <input name="name" value="${p.name.replace(/"/g, '&quot;')}" maxlength="20" aria-label="Nombre de la página">
             <span class="acts"><button data-up="${i}" aria-label="Subir">↑</button><button data-down="${i}" aria-label="Bajar">↓</button>${draft.length > 1 ? `<button data-del="${i}" aria-label="Borrar página">✕</button>` : ''}</span>
             <input class="pg-apps" name="apps" value="${String(p.apps || '').replace(/"/g, '&quot;')}" placeholder="Abrir al usar estas apps (opcional, separadas por comas)" aria-label="Apps que abren esta página">
+            ${recentFg.length ? `<div class="pg-chips" style="grid-column:1/-1">${recentFg.filter(n => !IGNORE_FG.test(normName(n))).slice(0, 10).map(n => `<button type="button" class="chip" data-chip="${i}" data-app="${n.replace(/"/g, '&quot;')}">＋ ${n.replace(/</g, '&lt;')}</button>`).join('')}</div>` : ''}
             ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}</small>` : ''}
           </div>`).join('')}</div>
+          <label class="check"><input type="checkbox" name="autoBack" ${layout.autoBack !== false ? 'checked' : ''}>Al dejar de usar esa app, volver a la página en la que estaba</label>
+          <p class="muted" style="font-size:12px">Toca una app de las que has usado hace poco para añadirla. Ej.: <i>League of Legends</i> para TFT, <i>obs64</i> para OBS.</p>
           <div class="row2"><button class="pick" data-add>＋ Nueva página</button><button class="pick primary" data-save>Guardar</button></div>`;
       };
+      let autoBackDraft = layout.autoBack !== false;
+      body.addEventListener('change', e => { if (e.target.name === 'autoBack') autoBackDraft = e.target.checked; });
       body.addEventListener('input', e => {
         const row = e.target.closest('.pg-row'); if (!row) return;
         draft[+row.dataset.i][e.target.name] = e.target.value;
@@ -364,6 +379,7 @@
       body.addEventListener('click', e => {
         const b = e.target.closest('button'); if (!b) return;
         const d = b.dataset;
+        if (d.chip != null) { const p = draft[+d.chip]; const list = String(p.apps || '').split(',').map(x => x.trim()).filter(Boolean); if (!list.includes(d.app)) list.push(d.app); p.apps = list.join(', '); paint(); return; }
         if (d.add != null) { draft.push({ id: uid(), name: 'Página ' + (draft.length + 1), apps: '', widgets: [] }); paint(); }
         else if (d.up != null && +d.up > 0) { const i = +d.up; [draft[i - 1], draft[i]] = [draft[i], draft[i - 1]]; paint(); }
         else if (d.down != null && +d.down < draft.length - 1) { const i = +d.down; [draft[i + 1], draft[i]] = [draft[i], draft[i + 1]]; paint(); }
@@ -374,7 +390,7 @@
         } else if (d.save != null) {
           for (const p of draft) { p.name = (p.name || '').trim() || 'Página'; p.apps = (p.apps || '').trim(); }
           const curId = cur().id;
-          layout.pages = draft;
+          layout.pages = draft; layout.autoBack = autoBackDraft;
           curPage = Math.max(0, layout.pages.findIndex(p => p.id === curId));
           render(); save(); closeSheet();
         }
@@ -770,7 +786,7 @@
     es = new EventSource('/api/stream' + (token ? '?k=' + encodeURIComponent(token) : ''));
     es.addEventListener('hello', e => { const d = JSON.parse(e.data); setConn({ online: true, pc: d.pc, version: d.version }); });
     es.addEventListener('ping', () => { if (!conn.online) setConn({ online: true }); });
-    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord']) {
+    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord', 'temps', 'focus']) {
       es.addEventListener(ev, e => emit(ev, JSON.parse(e.data)));
     }
     es.addEventListener('layout', e => {

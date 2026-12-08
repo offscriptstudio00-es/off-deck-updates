@@ -436,8 +436,10 @@
             return;
           }
           b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 250);
-          try { await ctx.api('/api/action', { method: 'POST', body: JSON.stringify({ widget: ctx.widgetId, index: +b.dataset.i }) }); }
-          catch (err) { ctx.toast(err.message); }
+          try {
+            const r = await ctx.api('/api/action', { method: 'POST', body: JSON.stringify({ widget: ctx.widgetId, index: +b.dataset.i, display: ctx.displayId || '' }) });
+            if (r && r.page && ctx.goPageId) ctx.goPageId(r.page);      // "Ir a página" lo hace el panel
+          } catch (err) { ctx.toast(err.message); }
         });
         return { destroy: () => ro.disconnect() };
       },
@@ -574,6 +576,62 @@
         paint();
         const id = setInterval(paint, 250);
         return { destroy: () => clearInterval(id) };
+      },
+    },
+
+    // ======================= POMODORO (concentración) =======================
+    focus: {
+      name: 'Pomodoro', desc: 'Bloques de concentración con estadísticas de la semana', size: [4, 3], min: [2, 2],
+      settings(body, cfg, ctx, close) {
+        body.classList.add('form');
+        ctx.api('/api/focus').then(st => {
+          const c = st.cfg;
+          body.innerHTML = `<form class="btn-form">
+            <div class="two"><label>Concentración (min)<input name="work" type="number" min="1" max="180" value="${c.work}"></label><label>Descanso (min)<input name="brk" type="number" min="1" max="60" value="${c.brk}"></label></div>
+            <div class="two"><label>Descanso largo (min)<input name="long" type="number" min="1" max="90" value="${c.long}"></label><label>Descanso largo cada<input name="every" type="number" min="2" max="10" value="${c.every}"></label></div>
+            <label class="check"><input type="checkbox" name="autoBreak" ${c.autoBreak ? 'checked' : ''}>Empezar el descanso automáticamente</label>
+            <p class="muted">El Pomodoro es el mismo en la tablet y en las pantallas, y las estadísticas se guardan en el PC.</p>
+            <button class="pick primary">Guardar</button></form>`;
+          const f = body.querySelector('form');
+          f.onsubmit = async e => { e.preventDefault(); try { await ctx.api('/api/focus', { method: 'POST', body: JSON.stringify({ op: 'config', work: f.work.value, brk: f.brk.value, long: f.long.value, every: f.every.value, autoBreak: f.autoBreak.checked }) }); close(); } catch (err) { ctx.toast(err.message); } };
+        }).catch(err => { body.textContent = err.message; });
+      },
+      create(el, cfg, ctx) {
+        el.classList.add('fc');
+        el.innerHTML = `<div class="fc-main"><div class="fc-ring"><svg viewBox="0 0 100 100"><circle class="fc-bg" cx="50" cy="50" r="44"/><circle class="fc-fg" cx="50" cy="50" r="44"/></svg>
+            <div class="fc-txt"><b class="fc-time">25:00</b><span class="fc-phase">Listo</span></div></div>
+          <div class="fc-side"><div class="fc-ctrl"><button class="pick primary fc-go">Empezar</button><button class="pick fc-reset" aria-label="Reiniciar">↺</button></div>
+            <div class="fc-today"><b>0</b> min hoy · <span class="fc-streak"></span></div>
+            <div class="fc-week"></div></div></div>`;
+        const ring = el.querySelector('.fc-fg'), L = 2 * Math.PI * 44; ring.style.strokeDasharray = L.toFixed(1);
+        let st = null, skew = 0;
+        const fmt = x => { x = Math.max(0, Math.ceil(x)); return Math.floor(x / 60) + ':' + String(x % 60).padStart(2, '0'); };
+        const PH = { idle: 'Listo', focus: 'Concentración', break: 'Descanso', long: 'Descanso largo' };
+        const paint = () => {
+          if (!st) return;
+          const left = st.running ? (st.end - (Date.now() + skew)) / 1000 : st.left;
+          el.querySelector('.fc-time').textContent = fmt(left);
+          ring.style.strokeDashoffset = (L * (1 - (st.total ? Math.max(0, left) / st.total : 1))).toFixed(1);
+        };
+        const off = ctx.on('focus', d => {
+          if (!d) return;
+          if (d.ended && st) { beep(); el.closest('.widget')?.classList.add('ring-alert'); setTimeout(() => el.closest('.widget')?.classList.remove('ring-alert'), 6000); }
+          st = d; skew = d.now ? d.now - Date.now() : 0;
+          el.dataset.phase = d.phase; el.classList.toggle('running', d.running);
+          el.querySelector('.fc-phase').textContent = PH[d.phase] + (d.phase !== 'idle' && !d.running ? ' · pausa' : '');
+          el.querySelector('.fc-go').textContent = d.running ? 'Pausa' : d.phase === 'idle' ? 'Empezar' : 'Seguir';
+          const s = d.stats, max = Math.max(60, ...s.days.map(x => x.min));
+          el.querySelector('.fc-today b').textContent = s.today.min;
+          el.querySelector('.fc-streak').textContent = s.streak ? `🔥 ${s.streak} día${s.streak > 1 ? 's' : ''}` : `${Math.round(s.week / 6) / 10} h esta semana`;
+          el.querySelector('.fc-week').innerHTML = s.days.map((x, i) => `<div class="fc-bar${i === 6 ? ' today' : ''}" title="${x.min} min"><i style="height:${Math.round(100 * x.min / max)}%"></i><span>${x.label}</span></div>`).join('');
+          paint();
+        });
+        const post = op => ctx.api('/api/focus', { method: 'POST', body: JSON.stringify({ op }) }).catch(err => ctx.toast(err.message));
+        el.querySelector('.fc-go').onclick = () => { if (!editing() && st) post(st.running ? 'pause' : 'start'); };
+        el.querySelector('.fc-reset').onclick = () => { if (!editing()) post('reset'); };
+        el.querySelector('.fc-ring').onclick = () => { if (!editing() && st) post(st.running ? 'pause' : 'start'); };   // en tamaño pequeño, tocar el círculo
+        const id = setInterval(paint, 500);
+        return { destroy: () => { clearInterval(id); off(); } };
       },
     },
 
@@ -810,7 +868,44 @@
   }
 
   // ---------- editor de botones ----------
-  const ACTIONS = [['app', 'Abrir una app'], ['url', 'Abrir una web'], ['path', 'Abrir archivo o carpeta'], ['keys', 'Atajo de teclado'], ['media', 'Música'], ['system', 'Acción del PC']];
+  const ACTIONS = [['app', 'Abrir una app'], ['url', 'Abrir una web'], ['path', 'Abrir archivo o carpeta'], ['keys', 'Atajo de teclado'], ['media', 'Música'], ['system', 'Acción del PC'],
+    ['macro', '⚡ Macro (varias acciones seguidas)'], ['audio', 'Cambiar salida de audio'], ['discord', 'Discord'], ['obs', 'OBS'], ['page', 'Ir a una página'], ['webhook', 'Petición web / luces']];
+  // Pasos que admite una macro (todo lo anterior más esperar)
+  const STEP_TYPES = [['app', 'Abrir app'], ['url', 'Abrir web'], ['path', 'Abrir archivo/carpeta'], ['keys', 'Atajo de teclado'], ['media', 'Música'], ['audio', 'Salida de audio'],
+    ['discord', 'Discord'], ['obs', 'OBS'], ['page', 'Ir a página'], ['webhook', 'Petición web / luces'], ['wait', 'Esperar'], ['system', 'Bloquear / suspender']];
+  const DISCORD_OPS = [['mute', 'Silenciar / activar micro'], ['deaf', 'Ensordecer / activar sonido'], ['mute-on', 'Silenciar micro'], ['mute-off', 'Activar micro'], ['deaf-on', 'Ensordecer'], ['deaf-off', 'Activar sonido']];
+  const OBS_OPS = [['scene', 'Cambiar a escena'], ['record', 'Grabar / parar'], ['stream', 'Emitir / parar']];
+  const sel = (name, opts, cur) => `<select name="${name}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(cur ?? '') === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  // Campos de un paso simple (sirve para macros y para botones de un solo paso)
+  function stepFields(a, data) {
+    const t = a.type;
+    if (t === 'app') return sel('appId', [['', data.apps ? 'Elige una app…' : 'Cargando apps…'], ...(data.apps || []).map(x => [x.id, x.name])], a.appId);
+    if (t === 'url' || t === 'webhook') return `<input name="url" value="${esc(a.url || '')}" placeholder="https://…">${t === 'webhook' ? '<small class="muted">Se llama a esta dirección (GET). Sirve para luces con Home Assistant, IFTTT, etc.</small>' : ''}`;
+    if (t === 'path') return `<input name="path" value="${esc(a.path || '')}" placeholder="C:\\…">`;
+    if (t === 'keys') return `<input name="keys" value="${esc(a.keys || '')}" placeholder="ctrl+shift+m">`;
+    if (t === 'media') return sel('op', [['toggle', 'Reproducir / pausar'], ['next', 'Siguiente'], ['prev', 'Anterior']], a.op);
+    if (t === 'system') return sel('op', [['lock', 'Bloquear el PC'], ['sleep', 'Suspender']], a.op);
+    if (t === 'audio') return sel('devid', [['', data.outputs ? 'Elige salida…' : 'Cargando…'], ...(data.outputs || []).map(o => [o.id, o.name])], a.devid);
+    if (t === 'discord') return sel('op', DISCORD_OPS, a.op);
+    if (t === 'obs') return sel('op', OBS_OPS, a.op) + `<input name="scene" value="${esc(a.scene || '')}" placeholder="Nombre de la escena">`;
+    if (t === 'page') return sel('page', [['', 'Elige página…'], ...data.pages.map(p => [p.id, p.name])], a.page);
+    if (t === 'wait') return `<input name="secs" type="number" min="0.2" max="30" step="0.1" value="${esc(a.secs || 1)}"> <small class="muted">segundos</small>`;
+    return '';
+  }
+  function readStep(type, box, data) {
+    const v = n => { const e = box.querySelector(`[name="${n}"]`); return e ? e.value.trim() : ''; };
+    const a = { type };
+    if (type === 'app') { a.appId = v('appId'); const x = (data.apps || []).find(z => z.id === a.appId); a.appName = x ? x.name : ''; if (!a.appId) throw new Error('Elige la app'); }
+    if (type === 'url' || type === 'webhook') { a.url = v('url'); if (!/^https?:\/\//i.test(a.url)) throw new Error('La dirección debe empezar por http:// o https://'); }
+    if (type === 'path') { a.path = v('path').replace(/^"|"$/g, ''); if (!a.path) throw new Error('Escribe la ruta'); }
+    if (type === 'keys') { a.keys = v('keys').toLowerCase(); if (!a.keys) throw new Error('Escribe el atajo'); }
+    if (['media', 'system', 'discord', 'obs'].includes(type)) a.op = v('op');
+    if (type === 'obs') { a.scene = v('scene'); if (a.op === 'scene' && !a.scene) throw new Error('Escribe el nombre de la escena de OBS'); }
+    if (type === 'audio') { a.devid = v('devid'); const o = (data.outputs || []).find(z => z.id === a.devid); a.devName = o ? o.name : ''; if (!a.devid) throw new Error('Elige la salida de audio'); }
+    if (type === 'page') { a.page = v('page'); const p = data.pages.find(z => z.id === a.page); a.pageName = p ? p.name : ''; if (!a.page) throw new Error('Elige la página'); }
+    if (type === 'wait') a.secs = Math.max(0.2, Math.min(30, +v('secs') || 1));
+    return a;
+  }
   const COLORS = ['', '#ffb454', '#ff6b6b', '#4ade80', '#60a5fa', '#c084fc', '#f472b6', '#2dd4bf', '#1f2937'];
   const SIZES = [['1x1', 'Normal'], ['2x1', 'Ancho'], ['1x2', 'Alto'], ['2x2', 'Grande']];
 
@@ -822,6 +917,13 @@
     if (a.type === 'keys') return a.keys;
     if (a.type === 'media') return { toggle: 'Play/pausa', next: 'Siguiente', prev: 'Anterior' }[a.op];
     if (a.type === 'system') return { lock: 'Bloquear', sleep: 'Suspender', shutdown: 'Apagar', restart: 'Reiniciar' }[a.op];
+    if (a.type === 'macro') return `Macro · ${(a.steps || []).length} pasos`;
+    if (a.type === 'audio') return 'Salida: ' + (a.devName || '');
+    if (a.type === 'discord') return 'Discord · ' + ((DISCORD_OPS.find(x => x[0] === a.op) || [])[1] || '');
+    if (a.type === 'obs') return 'OBS · ' + (a.op === 'scene' ? a.scene : a.op === 'record' ? 'grabar' : 'emitir');
+    if (a.type === 'page') return 'Página: ' + (a.pageName || '');
+    if (a.type === 'webhook') return (a.url || '').replace(/^https?:\/\//, '').slice(0, 30);
+    if (a.type === 'wait') return `Esperar ${a.secs} s`;
     return '';
   }
 
@@ -908,6 +1010,7 @@
 
       const paintAction = () => {
         const type = f.elements.type.value, a = b.action.type === type ? b.action : { type };
+        repaint = null; act.onclick = null; act.onchange = null;
         if (type === 'app') {
           act.innerHTML = `<label>App<input name="q" placeholder="Buscar app…" autocomplete="off"></label><div class="apps">Cargando apps del PC…</div><p class="muted sel">${appNameSel ? 'Elegida: ' + esc(appNameSel) : ''}</p>`;
           ctx.api('/api/apps').then(apps => {
@@ -939,9 +1042,37 @@
           act.innerHTML = `<label>Acción<select name="op"><option value="lock">Bloquear el PC</option><option value="sleep">Suspender</option><option value="restart">Reiniciar</option><option value="shutdown">Apagar</option></select></label><p class="muted">Apagar y reiniciar piden un segundo toque para evitar sustos.</p>`;
           if (a.op) f.elements.op.value = a.op;
         }
+        else if (type === 'macro') {
+          steps = steps || JSON.parse(JSON.stringify((b.action.type === 'macro' && b.action.steps) || []));
+          const paintSteps = () => {
+            act.innerHTML = `<p class="muted">Se ejecutan en orden, de arriba abajo. Ej.: abrir TFT → abrir Discord → salida a auriculares → ir a la página TFT.</p>
+              <ol class="steps">${steps.map((st, i) => `<li data-i="${i}"><div class="st-head">${sel('stype', STEP_TYPES, st.type)}<span class="acts"><button type="button" data-sup="${i}" aria-label="Subir">↑</button><button type="button" data-sdel="${i}" aria-label="Quitar">✕</button></span></div><div class="st-val">${stepFields(st, data)}</div></li>`).join('')}</ol>
+              <button type="button" class="pick" data-sadd>＋ Añadir paso</button>`;
+          };
+          const sync = () => act.querySelectorAll('.steps > li').forEach(li => { const i = +li.dataset.i; try { steps[i] = readStep(li.querySelector('[name=stype]').value, li, data); } catch { steps[i] = { ...steps[i], type: li.querySelector('[name=stype]').value }; } });
+          act.onclick = e => {
+            const t = e.target.closest('button'); if (!t) return;
+            sync();
+            if (t.dataset.sadd != null) steps.push({ type: 'app' });
+            else if (t.dataset.sdel != null) steps.splice(+t.dataset.sdel, 1);
+            else if (t.dataset.sup != null) { const i = +t.dataset.sup; if (i > 0) [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]]; }
+            else return;
+            paintSteps();
+          };
+          act.onchange = e => { if (e.target.name === 'stype') { sync(); const li = e.target.closest('li'); steps[+li.dataset.i] = { type: e.target.value }; paintSteps(); } };
+          repaint = paintSteps; paintSteps();
+        } else if (['audio', 'discord', 'obs', 'page', 'webhook'].includes(type)) {
+          const one = () => { act.innerHTML = `<div class="st-val">${stepFields(b.action.type === type ? b.action : { type }, data)}</div>`; };
+          repaint = one; one();
+        }
         if (type !== 'app' && type !== 'path' && f.elements.visual.value === 'app') f.elements.visual.value = 'emoji';
         paintVisual();
       };
+      // Datos para los desplegables de macros (apps, salidas de audio, páginas)
+      let steps = null, repaint = null;
+      const data = { apps: null, outputs: null, pages: ctx.pages ? ctx.pages() : [] };
+      ctx.api('/api/apps').then(x => { data.apps = x; repaint && repaint(); }).catch(() => { data.apps = []; });
+      ctx.api('/api/outputs').then(x => { data.outputs = Array.isArray(x) ? x : []; repaint && repaint(); }).catch(() => { data.outputs = []; });
       f.elements.type.onchange = paintAction;
       f.elements.visual.onchange = paintVisual;
       paintAction();
@@ -954,6 +1085,13 @@
         if (type === 'path') { if (!el.path.value.trim()) return ctx.toast('Escribe la ruta'); action.path = el.path.value.trim().replace(/^"|"$/g, ''); }
         if (type === 'keys') { if (!el.keys.value.trim()) return ctx.toast('Escribe el atajo'); action.keys = el.keys.value.trim().toLowerCase(); }
         if (type === 'media' || type === 'system') action.op = el.op.value;
+        try {
+          if (type === 'macro') {
+            act.querySelectorAll('.steps > li').forEach(li => { steps[+li.dataset.i] = readStep(li.querySelector('[name=stype]').value, li, data); });
+            if (!steps.length) return ctx.toast('Añade al menos un paso');
+            action.steps = steps.slice(0, 20);
+          } else if (['audio', 'discord', 'obs', 'page', 'webhook'].includes(type)) Object.assign(action, readStep(type, act, data));
+        } catch (err) { return ctx.toast(err.message); }
         if (el.visual.value === 'photo' && !b.image) return ctx.toast('Elige una foto o cambia la imagen a Emoji');
         const nb = {
           label: el.label.value.trim(), icon: el.icon ? el.icon.value.trim() : (b.icon || ''), color: b.color || '',

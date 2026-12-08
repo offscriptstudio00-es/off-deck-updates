@@ -174,6 +174,12 @@ dc.toggle = async function (what) {
   set({ mute: !!(v && v.mute), deaf: !!(v && v.deaf) });
   return dc.publicState();
 };
+dc.set = async function (what, value) {
+  if (!dc.state.authorized) throw new Error('Discord no está conectado');
+  const v = await cmd('SET_VOICE_SETTINGS', what === 'deaf' ? { deaf: !!value } : { mute: !!value });
+  set({ mute: !!(v && v.mute), deaf: !!(v && v.deaf) });
+  return dc.publicState();
+};
 dc.disconnect = function () { cfg = {}; save(); if (sock) sock.destroy(); set(blank()); };
 
 module.exports = dc;

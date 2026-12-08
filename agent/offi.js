@@ -144,6 +144,17 @@ offi.onStats = function (st) {
     lastHotSay = now; react('hot', `¡Uf! La CPU va al ${st.cpu}% 🥵`, 'sweat');
   }
 };
+let lastTempSay = 0;
+offi.onTemps = function (t) {
+  if (!s || !t) return;
+  const hot = Math.max(t.cpu || 0, t.gpu || 0);
+  if (hot >= 88 && Date.now() - lastTempSay > 15 * 60000) { lastTempSay = Date.now(); react('hot', `¡Qué calor! ${t.gpu >= t.cpu ? 'La gráfica' : 'La CPU'} está a ${hot} °C 🥵`, 'sweat'); }
+};
+offi.onFocus = function (d) {
+  if (!s) return;
+  if (d.phase === 'focus') { gainXp(10); s.fun = clamp(s.fun + 5); save(); emitState(); react('focus', d.long ? `¡${d.today} min hoy! Toca descanso largo ☕` : `¡Bloque hecho! Llevas ${d.today} min hoy ☕`, 'happy'); }
+  else react('focus', '¡A por el siguiente bloque! 💪', 'happy');
+};
 offi.onNote = function () { if (s && !s.sleeping) react('note', '¡Nota nueva en Posdata! 📝', 'happy'); };
 offi.onPaired = function (name) { if (s) react('paired', `¡Hola, ${String(name).slice(0, 20)}!`, 'dance'); };
 

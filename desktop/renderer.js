@@ -47,16 +47,16 @@ function renderEditorTargets(displays) {
 }
 const widgetGroups = [
   { id:'system', name:'Sistema y PC', icon:'⌘', desc:'Supervisa y controla tu ordenador', items:[
-    ['Estadísticas del PC','CPU, RAM, disco, GPU y tráfico de red'],['Mezclador','Control de volumen por aplicación'],['Salida de audio','Cambia entre auriculares, altavoces y otros dispositivos'],['Brillo','Ajusta el brillo de pantallas compatibles'],['Procesos','Consulta y cierra procesos del PC'],['Volumen','Control del volumen general'],['Micrófono','Silenciar o activar el micrófono'],['Internet','Estado de conexión, ping y velocidad'],['Conexión con el PC','Estado del enlace entre tablet y ordenador']
+    ['Estadísticas del PC','CPU, RAM, disco, GPU y tráfico de red'],['Temperaturas','CPU y gráfica en °C con aviso de color'],['Mezclador','Control de volumen por aplicación'],['Salida de audio','Cambia entre auriculares, altavoces y otros dispositivos'],['Brillo','Ajusta el brillo de pantallas compatibles'],['Procesos','Consulta y cierra procesos del PC'],['Volumen','Control del volumen general'],['Micrófono','Silenciar o activar el micrófono'],['Internet','Estado de conexión, ping y velocidad'],['Conexión con el PC','Estado del enlace entre tablet y ordenador']
   ]},
   { id:'productivity', name:'Productividad', icon:'✦', desc:'Organiza tu tiempo y tus tareas', items:[
-    ['Reloj','Hora, fecha y segundos'],['Calendario','Mes y próximos eventos'],['Cuenta atrás','Días que faltan para una fecha'],['Temporizador','Cuenta atrás y sesiones Pomodoro'],['Posdata','Notas rápidas sincronizadas entre dispositivos'],['Portapapeles','Envía y recibe texto entre tablet y PC']
+    ['Reloj','Hora, fecha y segundos'],['Calendario','Mes y próximos eventos'],['Cuenta atrás','Días que faltan para una fecha'],['Temporizador','Cuenta atrás rápida'],['Pomodoro','Bloques de concentración con estadísticas'],['Posdata','Notas rápidas sincronizadas entre dispositivos'],['Portapapeles','Envía y recibe texto entre tablet y PC']
   ]},
   { id:'media', name:'Multimedia', icon:'♫', desc:'Controla lo que estás escuchando o emitiendo', items:[
     ['Música','Se adapta a Spotify o YouTube y puede cambiarte de página'],['OBS Studio','Escenas, grabación, emisión y fuentes de audio'],['Discord','Silenciar micrófono y audio con atajos']
   ]},
   { id:'control', name:'Accesos y control', icon:'▣', desc:'Acciones rápidas para el ordenador', items:[
-    ['Botones personalizados','Abre apps, webs, carpetas y atajos'],['Captura de pantalla','Captura el escritorio del PC y la muestra en el dashboard'],['Escritorios virtuales','Cambia, crea y cierra escritorios de Windows']
+    ['Botones personalizados','Apps, webs, atajos y macros de varios pasos'],['Luces','Bombillas inteligentes con Home Assistant'],['Captura de pantalla','Captura el escritorio del PC y la muestra en el dashboard'],['Escritorios virtuales','Cambia, crea y cierra escritorios de Windows']
   ]},
   { id:'information', name:'Información', icon:'◉', desc:'Información útil a simple vista', items:[
     ['Tiempo','Previsión actual y próximos días'],['Claude','Estado del servicio y uso de Claude Code'],['YouTube','Consulta las estadísticas del canal']
