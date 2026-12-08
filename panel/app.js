@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.9.0';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.9.1';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -184,7 +184,9 @@
     el.insertAdjacentHTML('beforeend',
       (def.fields || def.settings ? '<button class="w-gear" aria-label="Ajustes del widget">⚙</button>' : '') +
       '<button class="w-move" aria-label="Mover a otra página">⇄</button>' +
-      '<button class="w-del" aria-label="Quitar widget">✕</button><button class="w-resize" aria-label="Cambiar tamaño"></button>');
+      '<button class="w-del" aria-label="Quitar widget">✕</button><button class="w-resize" data-edge="se" aria-label="Cambiar tamaño"></button>' +
+      // Tiradores en todos los lados: se puede estirar o encoger desde arriba, abajo, izquierda o derecha
+      '<span class="w-rs n" data-edge="n"></span><span class="w-rs s" data-edge="s"></span><span class="w-rs e" data-edge="e"></span><span class="w-rs w" data-edge="w"></span><span class="w-rs sw" data-edge="sw"></span><span class="w-rs nw" data-edge="nw"></span>');
     place(el, w);
     pageEl.appendChild(el);
     let a = null;
@@ -228,7 +230,8 @@
     const el = e.target.closest('.widget');
     if (!el || e.target.closest('.w-del') || e.target.closest('.w-gear') || e.target.closest('.w-move')) return;
     const w = allWidgets().find(x => x.id === el.dataset.id);
-    const mode = e.target.closest('.w-resize') ? 'resize' : 'move';
+    const handle = e.target.closest('[data-edge]');
+    const mode = handle ? 'resize' : 'move';
     e.preventDefault();
     el.setPointerCapture(e.pointerId);
     const ghost = document.createElement('div');
@@ -236,7 +239,8 @@
     place(ghost, w);
     el.parentElement.appendChild(ghost);
     el.classList.add('dragging');
-    drag = { el, w, mode, ghost, sx: e.clientX, sy: e.clientY, cell: cellSize(), cand: { ...w }, moved: false, pid: e.pointerId };
+    drag = { el, w, mode, edge: handle ? handle.dataset.edge : '', ghost, sx: e.clientX, sy: e.clientY, cell: cellSize(), cand: { ...w }, moved: false, pid: e.pointerId };
+    document.body.classList.add('w-dragging');
   });
   board.addEventListener('pointermove', e => {
     if (!drag || e.pointerId !== drag.pid) return;
@@ -249,7 +253,13 @@
       el.style.transform = `translate(${dx}px, ${dy}px)`;
       cand = { ...w, x: clamp(w.x + Math.round(dx / cell.x), 0, layout.cols - w.w), y: clamp(w.y + Math.round(dy / cell.y), 0, layout.rows - w.h) };
     } else {
-      cand = { ...w, w: clamp(w.w + Math.round(dx / cell.x), def.min[0], layout.cols - w.x), h: clamp(w.h + Math.round(dy / cell.y), def.min[1], layout.rows - w.y) };
+      const edge = drag.edge || 'se';
+      cand = { ...w };
+      const gx = Math.round(dx / cell.x), gy = Math.round(dy / cell.y);
+      if (edge.includes('e')) cand.w = clamp(w.w + gx, def.min[0], layout.cols - w.x);
+      if (edge.includes('s')) cand.h = clamp(w.h + gy, def.min[1], layout.rows - w.y);
+      if (edge.includes('w')) { const nx = clamp(w.x + gx, 0, w.x + w.w - def.min[0]); cand.w = w.w + (w.x - nx); cand.x = nx; }
+      if (edge.includes('n')) { const ny = clamp(w.y + gy, 0, w.y + w.h - def.min[1]); cand.h = w.h + (w.y - ny); cand.y = ny; }
       place(el, cand);
     }
     drag.cand = cand;
@@ -265,6 +275,7 @@
     el.classList.remove('dragging', 'invalid');
     ghost.remove();
     drag = null;
+    document.body.classList.remove('w-dragging');
     if (!moved) { place(el, w); if (mode === 'move') openSettings(w); return; }
     if (fits(cand, w.id)) {
       const resized = cand.w !== w.w || cand.h !== w.h;
@@ -426,6 +437,7 @@
 
   // ---------- menú ----------
   const toolbar = $('#toolbar');
+  if (store.get('offdeck.toolbarTop')) toolbar.classList.add('top');   // la barra recuerda si la pusiste arriba
   $('#menuBtn').addEventListener('click', () => { toolbar.hidden = !toolbar.hidden; });
   toolbar.addEventListener('click', e => {
     const act = e.target.closest('button')?.dataset.act;
@@ -436,6 +448,7 @@
     if (act === 'fullscreen') toggleFullscreen();
     if (act === 'server' && window.OffDeckApp) window.OffDeckApp.changeServer();
     if (act === 'close') { setEditing(false); toolbar.hidden = true; }
+    if (act === 'dock') { const top = !toolbar.classList.contains('top'); toolbar.classList.toggle('top', top); store.set('offdeck.toolbarTop', top ? '1' : ''); }
   });
   let pendingReload = false;
   async function reloadLayout() {
@@ -451,7 +464,7 @@
     b.textContent = on ? 'Listo' : 'Editar';
     b.classList.toggle('on', on);
     paintDots();
-    if (on && !store.get('offdeck.editHint')) { store.set('offdeck.editHint', '1'); toast('Arrastra para mover · esquina para cambiar tamaño · ⚙ para ajustes'); }
+    if (on && !store.get('offdeck.editHint2')) { store.set('offdeck.editHint2', '1'); toast('Arrastra para mover · tira de los bordes o esquinas para cambiar el tamaño · ⇅ mueve esta barra'); }
   }
   function toggleFullscreen() {
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => toast('El navegador no permite pantalla completa'));

@@ -1,5 +1,9 @@
 # Off Deck — novedades
 
+## 1.9.1
+- **Cambiar el tamaño desde cualquier lado**: en modo edición los widgets tienen tiradores arriba, abajo, a la izquierda, a la derecha y en las dos esquinas de abajo. Los widgets pegados al borde inferior se pueden estirar hacia arriba.
+- **Barra de edición movible**: el botón ⇅ la pasa arriba o abajo y se recuerda. Mientras arrastras un widget, la barra se vuelve casi transparente para no estorbar.
+
 ## 1.9.0
 - **Importar comps de MetaTFT**: en *Mis comps* → **📋 Importar código**, pega el código del equipo (MetaTFT, tactics.tools, Mobalytics o el propio juego) y Off Deck crea la comp con sus campeones. El botón *Pegar desde el PC* lo coge directamente del portapapeles del ordenador.
 - **Exportar al juego**: desde cualquier comp, **Copiar código para el juego** deja el código en el portapapeles del PC, listo para pegarlo en el planificador de TFT.
