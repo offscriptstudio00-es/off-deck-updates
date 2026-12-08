@@ -103,7 +103,8 @@ async function install(updateInfo, hooks = {}) {
     const onProgress = p => hooks.progress && hooks.progress(Math.round(p.percent || 0));
     au.on('download-progress', onProgress);
     try { await au.downloadUpdate(); } finally { au.removeListener('download-progress', onProgress); }
-    setTimeout(() => { hooks.beforeQuit && hooks.beforeQuit(); au.quitAndInstall(true, true); }, 800);
+    hooks.installing && hooks.installing();
+    setTimeout(() => { hooks.beforeQuit && hooks.beforeQuit(); au.quitAndInstall(true, true); }, 1500);
     return { accepted: true, quits: true, message: 'Actualización descargada y verificada. Off Deck se cerrará, se instalará la versión nueva y volverá a abrirse.' };
   }
   if (!updateInfo || !updateInfo.downloadUrl) {
@@ -115,6 +116,8 @@ async function install(updateInfo, hooks = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'offdeck-update-'));
   const zipPath = path.join(tempDir, 'update.zip');
   const res = await request(updateInfo.downloadUrl);
+  const total = +res.headers['content-length'] || updateInfo.size || 0; let got = 0, lastPct = -1;
+  res.on('data', c => { got += c.length; const pct = total ? Math.min(100, Math.round(got * 100 / total)) : 0; if (pct !== lastPct) { lastPct = pct; hooks.progress && hooks.progress(pct); } });
   await new Promise((resolve, reject) => { const out = fs.createWriteStream(zipPath); res.pipe(out); out.on('finish', resolve); out.on('error', reject); });
   if (updateInfo.size && fs.statSync(zipPath).size !== updateInfo.size) throw new Error('La descarga está incompleta. Inténtalo de nuevo.');
   const scriptPath = path.join(tempDir, 'apply-update.ps1');
@@ -140,6 +143,7 @@ try {
   const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const child = spawn(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Zip', zipPath, '-Target', APP_ROOT, '-Temp', tempDir, '-ParentPid', String(process.pid), '-Launch', batPath], { detached: true, stdio: 'ignore', windowsHide: true });
   child.unref();
+  hooks.installing && hooks.installing();
   return { accepted: true, quits: false, message: 'La actualización se aplicará al cerrar Off Deck. La aplicación se volverá a abrir automáticamente.' };
 }
 module.exports = { check, install, getRepo, mode, setRepo: repo => writeSettings({ updateRepo: String(repo || '').trim() }), setDataDir, CURRENT_VERSION, DEFAULT_REPO };

@@ -1,5 +1,9 @@
 # Off Deck — novedades
 
+## 1.6.1
+- **Actualizar ya no es a ciegas**: al pulsar *Descargar e instalar* aparece una ventana con la barra de progreso de la descarga y el aviso de que se está instalando. El progreso también se ve en el icono de la barra de tareas.
+- Al volver a abrirse, Off Deck confirma con una notificación que se ha actualizado. Si la actualización no se completó, lo dice y abre la página de descarga del instalador.
+
 ## 1.6.0
 - **Actualizador nuevo con instalador**: si instalas Off Deck con `Off-Deck-Setup-X.Y.Z.exe`, las actualizaciones se descargan desde GitHub, se verifican con su huella sha512 y se instalan solas al reiniciar, también si está en Archivos de programa. Al arrancar y cada 6 horas comprueba en segundo plano si hay versión nueva y te avisa con una notificación de Windows, pero nunca instala nada sin que lo pidas.
 - El repositorio de actualizaciones viene configurado por defecto.

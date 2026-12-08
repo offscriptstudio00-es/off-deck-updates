@@ -319,13 +319,35 @@ ipcMain.handle('app:openExternal', (_e, url) => { if (typeof url === 'string' &&
 ipcMain.handle('updates:repo:get', () => updater.getRepo());
 ipcMain.handle('updates:repo:set', (_e, repo) => updater.setRepo(repo));
 ipcMain.handle('updates:check', () => updater.check());
+// Ventanita visible mientras se actualiza: barra de progreso y qué está pasando en cada momento
+let updateWindow = null;
+function showUpdateWindow(version) {
+  if (updateWindow && !updateWindow.isDestroyed()) return updateWindow;
+  updateWindow = new BrowserWindow({ width: 380, height: 150, frame: false, resizable: false, alwaysOnTop: true, skipTaskbar: false, center: true, backgroundColor: '#121620', title: 'Actualizando Off Deck', webPreferences: { contextIsolation: true, sandbox: true } });
+  const html = `<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:22px 24px;font:14px/1.4 "Segoe UI",system-ui;background:#121620;color:#eef1f7;-webkit-app-region:drag;user-select:none}b{font-size:15px}p{margin:6px 0 14px;color:#8993a6;font-size:12px}i{display:block;height:8px;border-radius:5px;background:#252c3a;overflow:hidden}u{display:block;height:100%;width:0;background:#ffb454;transition:width .25s}u.ind{width:35%;animation:m 1.1s ease-in-out infinite alternate}@keyframes m{from{margin-left:0}to{margin-left:65%}}</style>
+    <b>Actualizando Off Deck a la ${String(version || '').replace(/[^\w.]/g, '')}</b><p id="t">Descargando… 0 %</p><i><u id="u"></u></i>`;
+  updateWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+  updateWindow.on('closed', () => { updateWindow = null; });
+  return updateWindow;
+}
+function setUpdateWindow(text, pct) {
+  if (!updateWindow || updateWindow.isDestroyed()) return;
+  updateWindow.webContents.executeJavaScript(`document.getElementById('t').textContent=${JSON.stringify(text)};const u=document.getElementById('u');${pct == null ? "u.className='ind'" : `u.className='';u.style.width='${pct}%'`}`).catch(() => {});
+  updateWindow.setProgressBar(pct == null ? 2 : pct / 100);   // 2 = indeterminado en la barra de tareas
+}
 ipcMain.handle('updates:install', async (_e, info) => {
-  const result = await updater.install(info, {
-    progress: pct => managerWindow?.webContents.send('updates:progress', pct),
-    beforeQuit: () => { quitting = true; },
-  });
-  if (result.openUrl) shell.openExternal(result.openUrl);
-  else if (result.accepted && !result.quits) setTimeout(() => { quitting = true; app.quit(); }, 700);
+  showUpdateWindow(info && info.latestVersion);
+  let result;
+  try {
+    result = await updater.install(info, {
+      progress: pct => { managerWindow?.webContents.send('updates:progress', pct); setUpdateWindow(`Descargando… ${pct} %`, pct); },
+      installing: () => setUpdateWindow('Instalando… Off Deck se cerrará y se abrirá solo en unos segundos.', null),
+      beforeQuit: () => { quitting = true; },
+    });
+  } catch (e) { if (updateWindow && !updateWindow.isDestroyed()) updateWindow.close(); throw e; }
+  if (result.openUrl) { if (updateWindow && !updateWindow.isDestroyed()) updateWindow.close(); shell.openExternal(result.openUrl); }
+  else if (result.accepted && !result.quits) setTimeout(() => { quitting = true; app.quit(); }, 1500);
+  writeDisplaySettings({ updatingTo: info && info.latestVersion, updatingFrom: app.getVersion() });
   return result;
 });
 ipcMain.handle('updates:mode', () => updater.mode());
@@ -359,6 +381,14 @@ app.whenReady().then(async () => {
   // Registrar el inicio con Windows para que el agente y las pantallas se restauren al iniciar sesión.
   applyAutostart(savedSettings.autostart !== false);
   createManager(); createTray();
+  // ¿Venimos de una actualización? Confírmalo para que no quede la duda
+  const upd = readDisplaySettings();
+  if (upd.updatingTo) {
+    const ok = app.getVersion() === upd.updatingTo;
+    writeDisplaySettings({ updatingTo: null, updatingFrom: null });
+    if (Notification.isSupported()) new Notification({ title: ok ? `Off Deck actualizado a la ${app.getVersion()}` : 'La actualización no se completó', body: ok ? 'Todo listo. Mira las novedades en Configuración.' : `Sigues en la ${app.getVersion()}. Descarga el instalador desde GitHub e instálalo encima.` }).show();
+    if (!ok) shell.openExternal(`https://github.com/${updater.getRepo() || updater.DEFAULT_REPO}/releases/latest`);
+  }
   if (offiMode === 'desktop') createOffiWindow();
   // Recupera las pantallas que estaban activas en la sesión anterior.
   restoreRememberedDisplays();
