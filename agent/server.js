@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.6.1';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.7.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -37,6 +37,7 @@ const online = require('./online');
 const obs = require('./obs');
 const tft = require('./tft');
 const offi = require('./offi');
+const discord = require('./discord');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -147,6 +148,8 @@ function broadcast(event, data) {
 }
 setInterval(() => broadcast('ping', { t: Date.now() }), 10000);
 offi.load(DATA_DIR);
+discord.load(DATA_DIR);
+discord.on('state', st => broadcast('discord', st));
 offi.on('state', st => broadcast('offi-life', st));
 offi.on('react', r => broadcast('offi-react', r));
 sys.on('stats', s => { broadcast('stats', s); offi.onStats(s); });
@@ -347,6 +350,7 @@ route('GET', '/api/stream', (req, res) => {
   w('hello', { pc: os.hostname(), version: VERSION });
   w('offi', offiState);
   w('offi-life', offi.state());
+  w('discord', discord.publicState());
   if (sys.state.stats) w('stats', sys.state.stats);
   w('media', sys.state.media);
   if (sys.state.vol) w('vol', sys.state.vol);
@@ -469,6 +473,21 @@ route('POST', '/api/hotkey', async (req, res) => {
   await sys.command({ cmd: 'keys', vk: sys.parseKeys(combo) });
   send(res, 200, { ok: true });
 });
+
+// ---------- Discord (API oficial) ----------
+route('GET', '/api/discord', (req, res) => send(res, 200, discord.publicState()));
+route('POST', '/api/discord/config', async (req, res) => {
+  try { discord.configure(await readBody(req, 2048)); send(res, 200, discord.publicState()); }
+  catch (e) { send(res, 400, { error: e.message }); }
+}, { localOnly: true });   // el Client Secret solo se escribe desde el propio PC
+route('POST', '/api/discord/authorize', async (req, res) => {
+  try { send(res, 200, await discord.authorize()); } catch (e) { send(res, 400, { error: e.message }); }
+});
+route('POST', '/api/discord/toggle', async (req, res) => {
+  const { what } = await readBody(req, 256);
+  try { send(res, 200, await discord.toggle(what === 'deaf' ? 'deaf' : 'mute')); } catch (e) { send(res, 400, { error: e.message }); }
+});
+route('POST', '/api/discord/disconnect', (req, res) => { discord.disconnect(); send(res, 200, { ok: true }); }, { localOnly: true });
 
 // ---------- OBS ----------
 route('GET', '/api/obs', (req, res) => send(res, 200, { ...obs.state, host: obs.cfg.host, port: obs.cfg.port, hasPassword: !!obs.cfg.password }));

@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.6.1';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.7.0';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -770,7 +770,7 @@
     es = new EventSource('/api/stream' + (token ? '?k=' + encodeURIComponent(token) : ''));
     es.addEventListener('hello', e => { const d = JSON.parse(e.data); setConn({ online: true, pc: d.pc, version: d.version }); });
     es.addEventListener('ping', () => { if (!conn.online) setConn({ online: true }); });
-    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react']) {
+    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord']) {
       es.addEventListener(ev, e => emit(ev, JSON.parse(e.data)));
     }
     es.addEventListener('layout', e => {
@@ -857,8 +857,8 @@
       pet.style.left = x + 'px'; pet.style.top = y + 'px';
     };
     const remember = () => store.set(POS_KEY, JSON.stringify({ x: x / innerWidth, y: y / innerHeight }));
-    const ANIMS = ['walk', 'happy', 'dance', 'sleep', 'eat', 'sad', 'sweat', 'talk'];
-    const baseAnim = () => { pet.classList.remove(...ANIMS); if (life?.sleeping) pet.classList.add('sleep'); else if (grooving) pet.classList.add('dance'); };
+    const ANIMS = ['walk', 'happy', 'dance', 'groove', 'sleep', 'eat', 'sad', 'sweat', 'talk'];
+    const baseAnim = () => { pet.classList.remove(...ANIMS); if (life?.sleeping) pet.classList.add('sleep'); else if (grooving) pet.classList.add('groove'); };
     const FX = { happy: '💛', dance: '♪', eat: '🍪', sleep: 'z', sad: '💧', sweat: '💦' };
     const say = (msg, anim = 'happy', ms = 2600) => {
       pet.classList.remove(...ANIMS); pet.classList.add(anim, 'talk'); bubble.textContent = msg;
@@ -866,14 +866,14 @@
       clearTimeout(reactTimer); reactTimer = setTimeout(baseAnim, ms);
     };
     const walkTo = (nx, ny, done) => {
-      const dist = Math.hypot(nx - x, ny - y), ms = Math.max(600, Math.min(4000, dist * 6));
+      const dist = Math.hypot(nx - x, ny - y), ms = Math.max(1200, Math.min(7000, dist * 11));
       pet.classList.toggle('flip', nx < x); pet.classList.remove('sleep', 'dance'); pet.classList.add('walk');
       x = nx; y = ny; place(ms);
       setTimeout(() => { pet.classList.remove('walk'); remember(); baseAnim(); done && done(); }, ms + 50);
     };
     // Paseos: a un sitio libre o a sentarse encima de un widget de la página que estás viendo
     const roam = () => {
-      clearTimeout(moveTimer); moveTimer = setTimeout(roam, 22000 + Math.random() * 26000);
+      clearTimeout(moveTimer); moveTimer = setTimeout(roam, 70000 + Math.random() * 70000);
       if (offiPanelMode !== 'offdeck' || document.hidden || busy || pet.hidden || life?.sleeping || !menu.hidden || editing) return;
       const vis = [...document.querySelectorAll('.widget')].map(w => w.getBoundingClientRect()).filter(r => r.width > SIZE && r.top > SIZE * .7 && r.left >= 0 && r.right <= innerWidth);
       if (vis.length && Math.random() < .55) { const r = vis[Math.floor(Math.random() * vis.length)]; walkTo(r.left + Math.random() * (r.width - SIZE), r.top - SIZE + 14); }
@@ -961,7 +961,7 @@
     if (window.offDeckDisplay?.onOffiVisibility) window.offDeckDisplay.onOffiVisibility(visible => applyOffiState({ mode: offiPanelMode, visible }));
     fetch('/api/offi', { headers: token ? { Authorization: 'Bearer ' + token } : {} }).then(r => r.ok ? r.json() : null).then(applyOffiState).catch(() => {});
     place(0); addEventListener('resize', () => place(0), { passive: true });
-    moveTimer = setTimeout(roam, 9000);
+    moveTimer = setTimeout(roam, 45000);
   }
 
   // ---------- arranque ----------
