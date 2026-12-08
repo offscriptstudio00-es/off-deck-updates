@@ -164,6 +164,8 @@ offi.onTftGame = function (g) {
   else if (g.lpDelta != null) react('tft', g.lpDelta >= 0 ? `+${g.lpDelta} LP 🎉` : `${g.lpDelta} LP… ánimo`, g.lpDelta >= 0 ? 'happy' : 'sad');
   save(); emitState();
 };
+let lastChatSay = 0;
+offi.onChat = function (c) { if (!s || !c || s.sleeping || Date.now() - lastChatSay < 60000) return; lastChatSay = Date.now(); react('chat', `💬 ${String(c.name).slice(0, 20)} te ha escrito en Hoi`, 'happy'); };
 offi.onNote = function () { if (s && !s.sleeping) react('note', '¡Nota nueva en Posdata! 📝', 'happy'); };
 offi.onPaired = function (name) { if (s) react('paired', `¡Hola, ${String(name).slice(0, 20)}!`, 'dance'); };
 

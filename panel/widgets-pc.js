@@ -467,6 +467,92 @@
     },
   };
 
+  // ======================= APPS DE OFFSCRIPT: PRIOR Y HOI =======================
+  // Ajustes comunes: entrar con la cuenta de la app (solo desde el PC; se guarda la sesión, no la contraseña)
+  function oxLogin(app, label, body, cfg, ctx, close, extra) {
+    body.classList.add('form');
+    ctx.api('/api/ox/' + app).then(st => {
+      body.innerHTML = `<form class="btn-form">
+        ${st.connected ? `<p>✔ Conectado a ${label}${st.email ? ' como <b>' + esc(st.email) + '</b>' : ''}.</p><button type="button" class="pick" data-out>Cerrar sesión</button>`
+          : `<p class="muted">Entra con tu cuenta de ${label} (la misma de la app). Hazlo <b>desde el PC</b>: Off Deck guarda solo la sesión, nunca la contraseña.</p>
+          <label>Email<input name="email" type="email" autocomplete="username"></label>
+          <label>Contraseña<input name="password" type="password" autocomplete="current-password"></label>
+          <button type="button" class="pick primary" data-in>Entrar</button>`}
+        ${extra || ''}<p class="muted ox-msg"></p><button class="pick">Guardar</button></form>`;
+      const f = body.querySelector('form'), msg = body.querySelector('.ox-msg');
+      const i = f.querySelector('[data-in]');
+      if (i) i.onclick = async () => { msg.textContent = 'Entrando…'; try { await post(ctx, `/api/ox/${app}/login`, { email: f.email.value, password: f.password.value }); oxLogin(app, label, body, cfg, ctx, close, extra); } catch (err) { msg.textContent = '⚠ ' + (/PC/.test(err.message) ? 'Esto se hace desde el PC: la contraseña no viaja por la red.' : err.message); } };
+      const o = f.querySelector('[data-out]');
+      if (o) o.onclick = async () => { await post(ctx, `/api/ox/${app}/logout`).catch(() => {}); oxLogin(app, label, body, cfg, ctx, close, extra); };
+      f.onsubmit = async e => { e.preventDefault(); f.querySelectorAll('[data-cfg]').forEach(x => { cfg[x.name] = x.type === 'checkbox' ? x.checked : x.value; }); await ctx.save(); close(); };
+    }).catch(err => { body.textContent = err.message; });
+  }
+
+  W.prior = {
+    name: 'Prior', desc: 'Lo que toca hacer ahora, desde tu app Prior', size: [4, 4], min: [3, 2],
+    settings: (body, cfg, ctx, close) => oxLogin('prior', 'Prior', body, cfg, ctx, close),
+    create(el, cfg, ctx) {
+      el.classList.add('pri');
+      const off = ctx.on('prior', st => {
+        if (!st || !st.connected) { el.innerHTML = '<div class="empty"><span class="w-ico">🎯</span><button class="pick primary">Conectar Prior</button><small class="muted">Desde el PC</small></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
+        if (st.error && !st.picks) { el.innerHTML = `<p class="hint">⚠ ${esc(st.error)}</p>`; return; }
+        el.innerHTML = `<div class="pri-head"><b>Ahora</b><span>${st.pending} pendientes · ${st.doing} en marcha · ✓ ${st.doneToday} hoy</span></div>
+          <div class="pri-list">${(st.picks || []).slice(0, cfg.count ? +cfg.count : 3).map((c, i) => `<div class="pri-card${i === 0 ? ' first' : ''}" data-id="${esc(c.id)}">
+              <div class="pri-txt"><b>${esc(c.title)}</b><small>${c.why ? `<em>${esc(c.why)}</em>` : ''}${c.project ? `<i style="--pc:${esc(c.project.color || 'var(--accent)')}">${esc(c.project.icon || '')} ${esc(c.project.name)}</i>` : '<i>Bandeja</i>'}</small></div>
+              ${c.status !== 'doing' ? '<button data-op="start" title="Empezar">▶</button>' : '<span class="pri-doing" title="En marcha">●</span>'}<button data-op="done" class="pri-done" title="Hecho">✓</button></div>`).join('') || '<p class="muted">Nada pendiente 🎉</p>'}</div>
+          <form class="pri-add"><input name="t" placeholder="Apuntar en Prior…" maxlength="200" autocomplete="off"><button>＋</button></form>`;
+      });
+      el.addEventListener('click', e => {
+        const b = e.target.closest('[data-op]'); if (!b || editing()) return;
+        b.disabled = true;
+        post(ctx, '/api/ox/prior', { op: b.dataset.op, id: b.closest('[data-id]').dataset.id }).then(() => { if (b.dataset.op === 'done') ctx.toast('✓ Hecho en Prior'); }).catch(err => { b.disabled = false; ctx.toast(err.message); });
+      });
+      el.addEventListener('submit', e => {
+        e.preventDefault(); if (editing()) return;
+        const t = e.target.t.value.trim(); if (!t) return;
+        post(ctx, '/api/ox/prior', { op: 'add', title: t }).then(() => ctx.toast('Apuntado en la bandeja de Prior')).catch(err => ctx.toast(err.message));
+      });
+      return { destroy: off };
+    },
+  };
+
+  W.hoi = {
+    name: 'Hoi', desc: 'Tus chats de Hoi: quién te ha escrito y responder rápido', size: [4, 4], min: [2, 2],
+    settings: (body, cfg, ctx, close) => oxLogin('hoi', 'Hoi', body, cfg, ctx, close, `<label class="check"><input type="checkbox" name="hideText" data-cfg ${cfg.hideText ? 'checked' : ''}>Ocultar el texto de los mensajes</label>`),
+    create(el, cfg, ctx) {
+      el.classList.add('hoiw');
+      let st = null;
+      const ago = t => { if (!t) return ''; const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? 'ahora' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }); };
+      const off = ctx.on('hoi', d => {
+        st = d;
+        if (!d || !d.connected) { el.innerHTML = '<div class="empty"><span class="w-ico">💬</span><button class="pick primary">Conectar Hoi</button><small class="muted">Desde el PC</small></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
+        if (d.error && !d.chats) { el.innerHTML = `<p class="hint">⚠ ${esc(d.error)}</p>`; return; }
+        el.innerHTML = `<div class="hoi-head"><b>Hoi</b>${d.unread ? `<span class="hoi-badge">${d.unread}</span>` : '<span class="muted">Todo leído</span>'}</div>
+          <div class="hoi-list">${(d.chats || []).map(c => `<button class="hoi-chat${c.unread ? ' unread' : ''}" data-id="${esc(c.id)}">
+            <span class="hoi-av" style="${c.color ? `--hc:${esc(c.color)}` : ''}">${c.avatar ? `<img src="${esc(c.avatar)}" alt="">` : esc((c.name || '?').slice(0, 1).toUpperCase())}</span>
+            <span class="hoi-txt"><b>${c.pinned ? '📌 ' : ''}${esc(c.name)}${c.muted ? ' 🔕' : ''}</b><small>${c.last ? (c.last.mine ? 'Tú: ' : '') + (cfg.hideText && c.last.text && !/^.️? /.test(c.last.text) ? 'Mensaje' : esc(c.last.text)) : ''}</small></span>
+            <span class="hoi-meta"><small>${ago(c.last && c.last.at)}</small>${c.unread ? `<i>${c.unread}</i>` : ''}</span></button>`).join('') || '<p class="muted">Sin chats</p>'}</div>`;
+      });
+      el.addEventListener('click', e => {
+        const b = e.target.closest('.hoi-chat'); if (!b || editing() || !st) return;
+        const c = (st.chats || []).find(x => x.id === b.dataset.id); if (!c) return;
+        ctx.sheet(c.name, sheet => {
+          sheet.classList.add('form');
+          sheet.innerHTML = `<form class="btn-form">${c.last && !cfg.hideText ? `<p class="muted">Último: ${c.last.mine ? 'tú' : esc(c.name)} · ${esc(c.last.text || '')}</p>` : ''}
+            <textarea name="t" rows="3" placeholder="Escribe a ${esc(c.name)}…"></textarea>
+            <div class="row2"><button type="button" class="pick" data-buzz>📳 Zumbido</button><button type="button" class="pick" data-read>Marcar leído</button><button class="pick primary">Enviar</button></div></form>`;
+          const f = sheet.querySelector('form');
+          const act = (op, text) => post(ctx, '/api/ox/hoi', { op, chat: c.id, text }).then(() => { ctx.closeSheet(); ctx.toast(op === 'send' ? 'Enviado' : op === 'buzz' ? '📳 Zumbido enviado' : 'Marcado como leído'); }).catch(err => ctx.toast(err.message));
+          f.onsubmit = ev => { ev.preventDefault(); const t = f.t.value.trim(); if (t) act('send', t); };
+          f.querySelector('[data-buzz]').onclick = () => act('buzz');
+          f.querySelector('[data-read]').onclick = () => act('read');
+          setTimeout(() => f.t.focus(), 100);
+        });
+      });
+      return { destroy: off };
+    },
+  };
+
   // ======================= OBS =======================
   W.obs = {
     name: 'OBS Studio', desc: 'Escenas, grabar, emitir y silenciar micro', size: [4, 3], min: [3, 2],

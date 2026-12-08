@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.10.0';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.11.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -42,6 +42,7 @@ const focus = require('./focus');
 const lights = require('./lights');
 const riot = require('./riot');
 const notifs = require('./notifs');
+const ox = require('./offscript');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -157,6 +158,10 @@ focus.load(DATA_DIR);
 lights.load(DATA_DIR);
 riot.load(DATA_DIR);
 notifs.start();
+ox.load(DATA_DIR);
+ox.on('prior', st => broadcast('prior', st));
+ox.on('hoi', st => broadcast('hoi', st));
+ox.on('hoi-new', c => offi.onChat(c));
 notifs.on('state', st => broadcast('notifs', st));
 obs.on('clip', c => broadcast('obsclip', c));
 riot.on('state', st => broadcast('tftrank', st));
@@ -417,6 +422,8 @@ route('GET', '/api/stream', (req, res) => {
   w('focus', focus.state());
   w('tftrank', riot.state);
   w('notifs', notifs.state);
+  w('prior', ox.state.prior);
+  w('hoi', ox.state.hoi);
   w('prios', readJSON(path.join(DATA_DIR, 'prios.json'), []));
   if (sys.state.stats) w('stats', sys.state.stats);
   w('media', sys.state.media);
@@ -552,6 +559,18 @@ route('POST', '/api/lights/config', async (req, res) => {
 }, { localOnly: true });   // el token solo se escribe desde el propio PC
 route('POST', '/api/lights', async (req, res) => {
   try { send(res, 200, await lights.act(await readBody(req, 1024))); } catch (e) { send(res, 400, { error: e.message }); }
+});
+
+// ---------- Apps de Offscript: Prior y Hoi ----------
+route('GET', /^\/api\/ox\/(prior|hoi)$/, (req, res, url, m) => send(res, 200, ox.state[m[1]]));
+route('POST', /^\/api\/ox\/(prior|hoi)\/login$/, async (req, res, url, m) => {
+  const b = await readBody(req, 2048);
+  try { send(res, 200, await ox.login(m[1], b.email, b.password)); } catch (e) { send(res, 400, { error: e.message }); }
+}, { localOnly: true });   // la contraseña solo se escribe en el propio PC
+route('POST', /^\/api\/ox\/(prior|hoi)\/logout$/, (req, res, url, m) => { ox.logout(m[1]); send(res, 200, { ok: true }); }, { localOnly: true });
+route('POST', /^\/api\/ox\/(prior|hoi)$/, async (req, res, url, m) => {
+  const b = await readBody(req, 8192);
+  try { send(res, 200, m[1] === 'prior' ? await ox.priorAct(b) : await ox.hoiAct(b)); } catch (e) { send(res, 400, { error: e.message }); }
 });
 
 // ---------- Prioridades ----------
