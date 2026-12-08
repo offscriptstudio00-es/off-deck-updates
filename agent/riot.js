@@ -11,7 +11,7 @@ const riot = new EventEmitter();
 const IS_WIN = process.platform === 'win32';
 const insecure = new https.Agent({ rejectUnauthorized: false });   // el cliente usa un certificado propio, solo en 127.0.0.1
 let file = null, store = { history: [], lastRank: {} };
-let creds = null, phase = '', lastPhase = '', liveTimer = null;
+let creds = null, phase = '', lastPhase = '', liveTimer = null, riotClient = null, tftRunning = false;
 riot.state = { connected: false, phase: '', inGame: false, queues: {}, history: [], live: null, error: '' };
 
 function save() { try { fs.writeFileSync(file, JSON.stringify(store, null, 2)); } catch {} }
@@ -40,11 +40,15 @@ function findCandidates() {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
       let procs = []; try { procs = JSON.parse(String(out || '').trim() || '[]'); if (!Array.isArray(procs)) procs = [procs]; } catch {}
       const cands = [], dirs = new Set();
-      riot.debug.processes = procs.map(p => p.n);
+      riot.debug.processes = procs.map(p => p.n).filter(n => !/^powershell/i.test(n));
+      riotClient = null; tftRunning = false;
       for (const p of procs) {
-        if (/^RiotClient/i.test(p.n)) continue;                       // el lanzador de Riot no tiene rangos
+        if (/^powershell/i.test(p.n)) continue;
+        if (/^TFT/i.test(p.n)) tftRunning = true;
         const line = String(p.c || '');
         const port = +(line.match(/--app-port=(\d+)/) || [])[1], password = (line.match(/--remoting-auth-token=([\w-]+)/) || [])[1];
+        // El lanzador de Riot no tiene rangos, pero sabe tu Riot ID y tu región
+        if (/^Riot ?Client/i.test(p.n)) { if (port && password) riotClient = { port, password }; continue; }
         if (port && password) cands.push({ port, password, from: p.n });
         if (p.p) { let d = path.dirname(p.p); for (let i = 0; i < 4; i++) { dirs.add(d); d = path.dirname(d); } }
       }
@@ -133,7 +137,7 @@ async function pollLive() {
 async function tick() {
   if (!creds) {
     creds = await findCreds();
-    if (!creds) { if (riot.state.connected) { riot.state.connected = false; emit(); } return; }
+    if (!creds) { await metatftTick(); return; }
   }
   try {
     phase = String(await lcu('/lol-gameflow/v1/gameflow-phase') || '');
@@ -153,6 +157,89 @@ async function tick() {
   }
   emit();
 }
+
+// ---------- Cliente nuevo de TFT: no tiene API local, así que el rango se lee de MetaTFT con tu Riot ID ----------
+const PLATFORM = { EUW: 'euw1', EUNE: 'eun1', NA: 'na1', LAN: 'la1', LAS: 'la2', BR: 'br1', OCE: 'oc1', TR: 'tr1', RU: 'ru', JP: 'jp1', KR: 'kr', PH: 'ph2', SG: 'sg2', TH: 'th2', TW: 'tw2', VN: 'vn2', ME: 'me1' };
+let lastMeta = 0, metaBusy = false;
+async function accountFromClient() {
+  if (!riotClient) return null;
+  const rc = p => get(riotClient.port, p, riotClient.password);
+  let name = '', tag = '', platform = '';
+  for (const p of ['/player-account/aliases/v1/active', '/riot-client-auth/v1/userinfo']) {
+    try { const d = await rc(p); const a = (d && (d.acct || d)) || {}; name = a.game_name || a.gameName || name; tag = a.tag_line || a.tagLine || tag; if (d && d.lol && d.lol.cpid) platform = String(d.lol.cpid).toLowerCase(); if (name && tag) break; } catch {}
+  }
+  if (!platform) { try { const r = await rc('/riotclient/region-locale'); platform = PLATFORM[String(r.region || r.webRegion || '').toUpperCase()] || ''; } catch {} }
+  return name && tag ? { name, tag, platform } : null;
+}
+// Busca en la respuesta de MetaTFT, sin depender de su formato exacto
+function deepFind(o, test, out = [], depth = 0) {
+  if (!o || typeof o !== 'object' || depth > 7) return out;
+  if (!Array.isArray(o) && test(o)) out.push(o);
+  for (const v of Object.values(o)) deepFind(v, test, out, depth + 1);
+  return out;
+}
+function parseMeta(d) {
+  const ranks = deepFind(d, x => typeof x.tier === 'string' && ('rank' in x || 'division' in x || 'lp' in x || 'leaguePoints' in x || 'league_points' in x));
+  const queues = {};
+  for (const r of ranks) {
+    const qt = String(r.queue || r.queueType || r.queue_type || r.queue_id || 'RANKED_TFT');
+    const key = /double/i.test(qt) || qt === '1160' ? 'RANKED_TFT_DOUBLE_UP' : /turbo|hyper/i.test(qt) ? 'RANKED_TFT_TURBO' : 'RANKED_TFT';
+    if (queues[key]) continue;
+    const tier = String(r.tier).toUpperCase();
+    queues[key] = { tier, tierEs: TIER_ES[tier] || tier, division: String(r.rank || r.division || '').replace(/^NA$/, ''), lp: r.lp != null ? +r.lp : r.leaguePoints != null ? +r.leaguePoints : r.league_points != null ? +r.league_points : null,
+      wins: +(r.wins || 0), losses: +(r.losses || 0), rated: key === 'RANKED_TFT_TURBO' };
+  }
+  const matches = deepFind(d, x => Number.isInteger(+x.placement) && +x.placement >= 1 && +x.placement <= 8)
+    .map(m => ({ id: String(m.match_id || m.matchId || m.riot_match_id || m.id || ''), at: Date.parse(m.match_timestamp || m.timestamp || m.game_datetime || m.created_at || '') || +m.game_datetime || 0,
+      placement: +m.placement, lpDelta: m.lp_diff != null ? +m.lp_diff : m.lp_change != null ? +m.lp_change : m.lpChange != null ? +m.lpChange : null, queue: String(m.queue_id || m.queueId || '') }))
+    .filter((m, i, arr) => !m.id || arr.findIndex(x => x.id === m.id) === i)      // una vez por partida (no las de los rivales)
+    .sort((a, b) => b.at - a.at);
+  return { queues, matches };
+}
+async function metatftTick() {
+  riot.state.connected = false; riot.state.phase = '';
+  const every = tftRunning ? 3 * 60000 : 15 * 60000;
+  if (metaBusy || Date.now() - lastMeta < every) { emit(); return; }
+  metaBusy = true; lastMeta = Date.now();
+  try {
+    let acc = store.account && store.account.manual ? store.account : (await accountFromClient()) || store.account;
+    if (!acc || !acc.name || !acc.tag || !acc.platform) { riot.state.source = ''; riot.state.needAccount = true; riot.debug.meta = 'Falta tu Riot ID o la región'; return; }
+    if (!store.account || !store.account.manual) store.account = { ...acc, manual: false };
+    riot.state.needAccount = false; riot.state.account = `${acc.name}#${acc.tag}`;
+    const url = `https://api.metatft.com/public/profile/lookup_by_riotid/${encodeURIComponent(acc.platform)}/${encodeURIComponent(acc.name)}/${encodeURIComponent(acc.tag)}`;
+    const r = await fetch(url, { headers: { 'User-Agent': 'OffDeck (panel personal)' }, signal: AbortSignal.timeout(20000) });
+    riot.debug.meta = `MetaTFT ${r.status} (${acc.platform})`;
+    if (!r.ok) throw new Error(r.status === 404 ? 'MetaTFT no encuentra tu perfil (revisa el Riot ID y la región)' : 'MetaTFT respondió ' + r.status);
+    const d = await r.json();
+    riot.debug.metaKeys = Object.keys(d || {}).slice(0, 12);
+    const { queues, matches } = parseMeta(d);
+    if (Object.keys(queues).length) riot.state.queues = queues;
+    // Partidas nuevas desde la última vez → reacción de OFFI
+    const known = new Set(store.history.map(h => h.id).filter(Boolean));
+    const fresh = matches.filter(m => m.id && !known.has(m.id));
+    const before = store.lastRank && store.lastRank.RANKED_TFT, after = queues.RANKED_TFT;
+    if (fresh.length && store.metaSeen) {
+      const g = fresh[0];
+      if (g.lpDelta == null && fresh.length === 1 && score(before) != null && score(after) != null) g.lpDelta = score(after) - score(before);
+      riot.emit('game', { at: g.at || Date.now(), placement: g.placement, lpDelta: g.lpDelta });
+    }
+    store.history = matches.slice(0, 30).map(m => ({ id: m.id, at: m.at, placement: m.placement, lpDelta: m.lpDelta, queue: '' }));
+    store.lastRank = queues; store.metaSeen = true;
+    riot.state.source = 'MetaTFT'; riot.state.error = '';
+    save();
+  } catch (e) { riot.state.error = e.message; riot.debug.meta = (riot.debug.meta || '') + ' · ' + e.message; }
+  finally { metaBusy = false; emit(); }
+}
+riot.setAccount = function ({ riotId, platform }) {
+  const m = String(riotId || '').trim().match(/^(.+)#([^#]+)$/);
+  if (!m) throw new Error('Escribe tu Riot ID como Nombre#TAG');
+  if (!/^[a-z]{2,4}\d?$/.test(String(platform || ''))) throw new Error('Elige tu región');
+  store.account = { name: m[1].trim(), tag: m[2].trim(), platform, manual: true };
+  lastMeta = 0; save(); metatftTick();
+  return { ok: true };
+};
+riot.account = () => store.account || null;
+riot._parseMeta = parseMeta;
 
 riot.load = function (dataDir) {
   file = path.join(dataDir, 'tft-games.json');

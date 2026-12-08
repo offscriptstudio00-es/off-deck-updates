@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.9.2';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.9.3';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -626,7 +626,10 @@ route('POST', '/api/tft/export', async (req, res) => {
     send(res, 200, { code: await tft.encodeTeam(DATA_DIR, (Array.isArray(ids) ? ids : []).map(String), n, riot.plannerTable) });
   } catch (e) { send(res, 400, { error: e.message }); }
 });
-route('GET', '/api/tft/rank', (req, res) => send(res, 200, { ...riot.state, debug: riot.debug }));
+route('GET', '/api/tft/rank', (req, res) => send(res, 200, { ...riot.state, debug: riot.debug, accountCfg: riot.account() }));
+route('POST', '/api/tft/account', async (req, res) => {
+  try { send(res, 200, riot.setAccount(await readBody(req, 1024))); } catch (e) { send(res, 400, { error: e.message }); }
+});
 route('POST', '/api/tft/learn', async (req, res) => {
   const b = await readBody(req, 8192);
   try { send(res, 200, tft.learn(DATA_DIR, String(b.set || ''), b.version === '01' ? '01' : '02', b.map)); } catch (e) { send(res, 400, { error: e.message }); }
