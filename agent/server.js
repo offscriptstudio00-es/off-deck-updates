@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.7.0';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.8.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -38,6 +38,8 @@ const obs = require('./obs');
 const tft = require('./tft');
 const offi = require('./offi');
 const discord = require('./discord');
+const focus = require('./focus');
+const lights = require('./lights');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -149,12 +151,17 @@ function broadcast(event, data) {
 setInterval(() => broadcast('ping', { t: Date.now() }), 10000);
 offi.load(DATA_DIR);
 discord.load(DATA_DIR);
+focus.load(DATA_DIR);
+lights.load(DATA_DIR);
+focus.on('state', st => broadcast('focus', st));
+focus.on('done', d => offi.onFocus(d));
 discord.on('state', st => broadcast('discord', st));
 offi.on('state', st => broadcast('offi-life', st));
 offi.on('react', r => broadcast('offi-react', r));
 sys.on('stats', s => { broadcast('stats', s); offi.onStats(s); });
 sys.on('media', m => { broadcast('media', m); offi.onMedia(m); });
 sys.on('vol', v => broadcast('vol', v));
+sys.on('temps', t => { broadcast('temps', t); offi.onTemps(t); });
 sys.on('mic', v => broadcast('mic', v));
 sys.on('fg', v => broadcast('fg', v));
 online.on('net', n => broadcast('net', n));
@@ -191,14 +198,47 @@ function widgetById(id, display = '') {
   const all = Array.isArray(l.pages) ? l.pages.flatMap(p => p.widgets || []) : (l.widgets || []);
   return all.find(w => w.id === id) || null;
 }
+function allWidgets(display = '') {
+  const file = display && /^[a-zA-Z0-9_-]{1,32}$/.test(display) ? path.join(DATA_DIR, `layout-display-${display}.json`) : F.layout;
+  const l = readJSON(file, null) || {};
+  return Array.isArray(l.pages) ? l.pages.flatMap(p => p.widgets || []) : (l.widgets || []);
+}
 function photoFolderFor(id, display = '') {
   const w = widgetById(id, display);
   return (w && w.cfg && w.cfg.folder) ? w.cfg.folder : defaultPhotoFolder();
 }
 
 // ---------- acciones de botones ----------
-async function runAction(a) {
+async function runAction(a, depth = 0) {
   if (!a || !a.type) throw new Error('Botón sin acción');
+  // Macro: pasos en orden. "Ir a página" lo hace el panel que la pulsó (se devuelve al final).
+  if (a.type === 'macro') {
+    if (depth) throw new Error('Una macro no puede contener otra macro');
+    let page = null;
+    for (const step of (Array.isArray(a.steps) ? a.steps : []).slice(0, 20)) {
+      try { const r = await runAction(step, depth + 1); if (r && r.page) page = r.page; }
+      catch (e) { throw new Error(`Paso «${step.type}» de la macro: ${e.message}`); }
+    }
+    return { page };
+  }
+  if (a.type === 'wait') return new Promise(r => setTimeout(r, Math.max(200, Math.min(30000, (+a.secs || 1) * 1000))));
+  if (a.type === 'page') return { page: String(a.page || '') };
+  if (a.type === 'audio') { if (!a.devid) throw new Error('Falta la salida de audio'); return sys.command({ cmd: 'output', devid: String(a.devid) }); }
+  if (a.type === 'discord') {
+    const [what, val] = String(a.op || 'mute').split('-');
+    if (discord.state.authorized) return val ? discord.set(what === 'deaf' ? 'deaf' : 'mute', val === 'on') : discord.toggle(what === 'deaf' ? 'deaf' : 'mute');
+    if (val) throw new Error('Para silenciar/activar exacto conecta Discord por API (ajustes del widget de Discord)');
+    const dw = allWidgets().find(w => w.type === 'discord');
+    const combo = what === 'deaf' ? ((dw && dw.cfg.deafKeys) || 'f14') : ((dw && dw.cfg.muteKeys) || 'f13');
+    return sys.command({ cmd: 'keys', vk: sys.parseKeys(combo) });
+  }
+  if (a.type === 'obs') return obs.action({ op: a.op === 'scene' ? 'scene' : a.op === 'record' ? 'record' : 'stream', scene: a.scene });
+  if (a.type === 'webhook') {
+    if (!/^https?:\/\//i.test(a.url || '')) throw new Error('Dirección no válida');
+    const r = await fetch(a.url, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(`La web respondió ${r.status}`);
+    return;
+  }
   if (a.type === 'keys') return sys.command({ cmd: 'keys', vk: sys.parseKeys(a.keys) });
   if (a.type === 'media') return sys.command({ cmd: 'media', op: a.op });
   if (a.type === 'system') return sys.system(a.op);
@@ -351,9 +391,11 @@ route('GET', '/api/stream', (req, res) => {
   w('offi', offiState);
   w('offi-life', offi.state());
   w('discord', discord.publicState());
+  w('focus', focus.state());
   if (sys.state.stats) w('stats', sys.state.stats);
   w('media', sys.state.media);
   if (sys.state.vol) w('vol', sys.state.vol);
+  if (sys.state.temps) w('temps', sys.state.temps);
   if (sys.state.mic) w('mic', sys.state.mic);
   if (sys.state.fg) w('fg', sys.state.fg);
   w('net', online.state);
@@ -378,12 +420,12 @@ route('POST', '/api/volume', async (req, res) => {
 
 // Solo se ejecutan botones guardados en el diseño (no acciones arbitrarias)
 route('POST', '/api/action', async (req, res) => {
-  const { widget, index } = await readBody(req);
-  const w = widgetById(widget);
+  const { widget, index, display } = await readBody(req);
+  const w = widgetById(widget, display) || widgetById(widget);
   const b = w && w.cfg && Array.isArray(w.cfg.buttons) ? w.cfg.buttons[index] : null;
   if (!b) return send(res, 404, { error: 'Ese botón ya no existe' });
-  await runAction(b.action);
-  send(res, 200, { ok: true });
+  const r = await runAction(b.action);
+  send(res, 200, { ok: true, page: (r && r.page) || null });
 });
 route('GET', '/api/apps', async (req, res) => send(res, 200, await sys.listApps()));
 route('POST', '/api/mic', async (req, res) => { await sys.command({ cmd: 'micmute' }); send(res, 200, { ok: true }); });
@@ -462,8 +504,8 @@ const DESKTOP_KEYS = {
   view: 'win+tab', desktop: 'win+d', notif: 'win+n', snip: 'win+shift+s', lock: 'win+l',
 };
 route('POST', '/api/hotkey', async (req, res) => {
-  const { widget, key } = await readBody(req);
-  const w = widgetById(widget);
+  const { widget, key, display } = await readBody(req);
+  const w = widgetById(widget, display) || widgetById(widget);
   let combo = null;
   if (w && w.type === 'desktops') combo = DESKTOP_KEYS[key];
   if (w && w.type === 'screenshot' && key === 'snip') combo = DESKTOP_KEYS.snip;
@@ -472,6 +514,25 @@ route('POST', '/api/hotkey', async (req, res) => {
   if (key === 'lock') { sys.system('lock'); return send(res, 200, { ok: true }); }   // Win+L no se puede simular
   await sys.command({ cmd: 'keys', vk: sys.parseKeys(combo) });
   send(res, 200, { ok: true });
+});
+
+// ---------- Luces (Home Assistant) ----------
+route('GET', '/api/lights', async (req, res) => {
+  if (!lights.info().configured) return send(res, 200, { ...lights.info(), lights: [] });
+  try { send(res, 200, { ...lights.info(), lights: await lights.list() }); } catch (e) { send(res, 200, { ...lights.info(), lights: [], error: e.message }); }
+});
+route('POST', '/api/lights/config', async (req, res) => {
+  try { send(res, 200, await lights.configure(await readBody(req, 4096))); } catch (e) { send(res, 400, { error: e.message }); }
+}, { localOnly: true });   // el token solo se escribe desde el propio PC
+route('POST', '/api/lights', async (req, res) => {
+  try { send(res, 200, await lights.act(await readBody(req, 1024))); } catch (e) { send(res, 400, { error: e.message }); }
+});
+
+// ---------- Pomodoro ----------
+route('GET', '/api/focus', (req, res) => send(res, 200, focus.state()));
+route('POST', '/api/focus', async (req, res) => {
+  const b = await readBody(req, 1024);
+  try { send(res, 200, focus.op(String(b.op || ''), b)); } catch (e) { send(res, 400, { error: e.message }); }
 });
 
 // ---------- Discord (API oficial) ----------

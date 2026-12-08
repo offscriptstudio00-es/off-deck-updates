@@ -273,5 +273,55 @@ sys.latest = function (key, makeCmd) {
   })();
 };
 
+// ---------- temperaturas ----------
+// 1) LibreHardwareMonitor con su "Remote Web Server" (CPU y GPU, cualquier marca)
+// 2) nvidia-smi para gráficas NVIDIA (sin instalar nada)
+// Windows no da la temperatura de la CPU sin un programa con permisos de administrador.
+sys.state.temps = { cpu: null, gpu: null, source: '', max: { cpu: null, gpu: null } };
+function parseLhm(root) {
+  let cpu = null, gpu = null, cpuCores = [];
+  (function walk(n, hw) {
+    const img = String(n.ImageURL || '').toLowerCase(), text = String(n.Text || '');
+    if (/cpu|intel\.png|amd\.png/.test(img) && n.Children && n.Children.length) hw = 'cpu';
+    else if (/nvidia|ati|gpu/.test(img) && n.Children && n.Children.length) hw = 'gpu';
+    const isTemp = /\/temperature\//.test(n.SensorId || '') || (/°C/.test(String(n.Value || '')) && !(n.Children && n.Children.length));
+    if (isTemp) {
+      const v = parseFloat(String(n.Value).replace(',', '.'));
+      if (Number.isFinite(v) && v > 0 && v < 130) {
+        if (hw === 'cpu') { if (/package|tctl/i.test(text)) cpu = v; else if (/core|ccd|tdie/i.test(text)) cpuCores.push(v); }
+        if (hw === 'gpu' && (gpu == null || /core|gpu$/i.test(text))) { if (/hot ?spot|memory/i.test(text) && gpu != null) {} else gpu = v; }
+      }
+    }
+    for (const c of n.Children || []) walk(c, hw);
+  })(root, '');
+  if (cpu == null && cpuCores.length) cpu = Math.max(...cpuCores);
+  return { cpu, gpu };
+}
+async function readTemps() {
+  let t = { cpu: null, gpu: null, source: '' };
+  try {
+    const r = await fetch('http://127.0.0.1:8085/data.json', { signal: AbortSignal.timeout(1500) });
+    if (r.ok) { t = { ...parseLhm(await r.json()), source: 'LibreHardwareMonitor' }; }
+  } catch {}
+  if (t.gpu == null && IS_WIN && nvidiaOk !== false) {
+    t.gpu = await new Promise(res => execFile('nvidia-smi', ['--query-gpu=temperature.gpu', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 4000 }, (err, out) => {
+      if (err) { nvidiaOk = false; return res(null); }
+      nvidiaOk = true; const v = parseFloat(out); res(Number.isFinite(v) ? v : null);
+    }));
+    if (t.gpu != null && !t.source) t.source = 'NVIDIA';
+  }
+  const max = sys.state.temps.max;
+  const day = new Date().toDateString();
+  if (max.day !== day) { max.day = day; max.cpu = null; max.gpu = null; }
+  if (t.cpu != null) max.cpu = Math.max(max.cpu || 0, t.cpu);
+  if (t.gpu != null) max.gpu = Math.max(max.gpu || 0, t.gpu);
+  sys.state.temps = { ...t, cpu: t.cpu == null ? null : Math.round(t.cpu), gpu: t.gpu == null ? null : Math.round(t.gpu), max };
+  sys.emit('temps', sys.state.temps);
+}
+let nvidiaOk = null;
+setInterval(() => { readTemps().catch(() => {}); }, 5000);
+setTimeout(() => readTemps().catch(() => {}), 1500);
+setInterval(() => { if (nvidiaOk === false) nvidiaOk = null; }, 10 * 60000);   // vuelve a probar de vez en cuando
+
 startHelper();
 module.exports = sys;

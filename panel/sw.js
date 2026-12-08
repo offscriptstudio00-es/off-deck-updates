@@ -1,7 +1,7 @@
 // Off Deck — service worker
 // Guarda la "carcasa" del panel para que la app abra al instante
 // (y muestre "esperando al PC" si el PC está apagado). Los datos nunca se guardan aquí.
-const CACHE = 'offdeck-1.7.0';
+const CACHE = 'offdeck-1.8.0';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'widgets.js', 'widgets-pc.js', 'widget-tft.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'offi.svg', 'offi-3d-concept.png', 'pets/robot-idle.png', 'pets/ghost-idle.png', 'pets/fox-idle.png'];
 
 self.addEventListener('install', e => {

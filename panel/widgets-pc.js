@@ -186,7 +186,7 @@
           } catch (err) { ctx.toast(err.message); }
           b.disabled = false; b.textContent = '📸 Capturar';
         } else if (a === 'snip') {
-          post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: 'snip' }).catch(err => ctx.toast(err.message));
+          post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: 'snip', display: ctx.displayId || '' }).catch(err => ctx.toast(err.message));
         } else if (e.target.closest('.shot-prev') && last) {
           ctx.sheet('Captura', body => {
             body.classList.add('form');
@@ -208,7 +208,7 @@
       el.onclick = e => {
         const b = e.target.closest('[data-k]'); if (!b || editing()) return;
         b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 200);
-        post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k }).catch(err => ctx.toast(err.message));
+        post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k, display: ctx.displayId || '' }).catch(err => ctx.toast(err.message));
       };
     },
   };
@@ -262,7 +262,7 @@
       keys.querySelectorAll('[data-send]').forEach(b => b.onclick = async () => {
         await store();
         for (let n = 5; n > 0; n--) { msg(`Pulsando en ${n}…`); await new Promise(r => setTimeout(r, 1000)); }
-        try { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.send }); msg('✔ Enviado. Si Discord lo ha grabado, ya está listo.'); }
+        try { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.send, display: ctx.displayId || '' }); msg('✔ Enviado. Si Discord lo ha grabado, ya está listo.'); }
         catch (err) { msg(err.message); }
       });
       keys.onsubmit = async e => { e.preventDefault(); await store(); off(); close(); };
@@ -290,13 +290,89 @@
         const b = e.target.closest('[data-k]'); if (!b || editing()) return;
         try {
           if (live) await post(ctx, '/api/discord/toggle', { what: b.dataset.k === 'deafen' ? 'deaf' : 'mute' });
-          else { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k }); st[b.dataset.k] = !st[b.dataset.k]; paint(); }
+          else { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k, display: ctx.displayId || '' }); st[b.dataset.k] = !st[b.dataset.k]; paint(); }
         } catch (err) { ctx.toast(err.message); }
       };
       // Sin API, mantener pulsado vuelve a sincronizar el dibujo si se ha desfasado con Discord
       el.oncontextmenu = e => { e.preventDefault(); if (live) return; st.mute = st.deafen = false; paint(); ctx.toast('Estado reiniciado'); };
       paint();
       return { destroy: off };
+    },
+  };
+
+  // ======================= TEMPERATURAS =======================
+  W.temps = {
+    name: 'Temperaturas', desc: 'CPU y gráfica en °C, con aviso de color', size: [3, 2], min: [2, 1],
+    fields: [{ key: 'only', label: 'Mostrar', type: 'select', options: [['', 'CPU y gráfica'], ['cpu', 'Solo CPU'], ['gpu', 'Solo gráfica']] }],
+    create(el, cfg, ctx) {
+      el.classList.add('temps');
+      const gauge = (label, v, max) => {
+        const p = v == null ? 0 : Math.max(0, Math.min(1, (v - 25) / 75));      // 25 °C → vacío, 100 °C → lleno
+        const lvl = v == null ? 'na' : v >= 85 ? 'hot' : v >= 70 ? 'warm' : 'ok';
+        const L = 125.66, dash = (L * p).toFixed(1);
+        return `<div class="tg ${lvl}"><svg viewBox="0 0 100 60"><path class="tg-bg" d="M10 55 A40 40 0 0 1 90 55"/><path class="tg-fg" d="M10 55 A40 40 0 0 1 90 55" stroke-dasharray="${dash} 200"/></svg>
+          <b>${v == null ? '–' : v}<small>°C</small></b><span>${label}</span>${max ? `<em>máx. hoy ${Math.round(max)}°</em>` : ''}</div>`;
+      };
+      const off = ctx.on('temps', t => {
+        const show = [];
+        if (cfg.only !== 'gpu') show.push(gauge('CPU', t.cpu, t.max && t.max.cpu));
+        if (cfg.only !== 'cpu') show.push(gauge('Gráfica', t.gpu, t.max && t.max.gpu));
+        const missingCpu = cfg.only !== 'gpu' && t.cpu == null;
+        el.innerHTML = `<div class="tg-row">${show.join('')}</div>${missingCpu ? '<p class="tg-hint">Para la CPU abre <b>LibreHardwareMonitor</b> → Options → <b>Remote Web Server</b> → Run.</p>' : ''}`;
+      });
+      return { destroy: off };
+    },
+  };
+
+  // ======================= LUCES (Home Assistant) =======================
+  W.lights = {
+    name: 'Luces', desc: 'Enciende, apaga y regula tus luces (con Home Assistant)', size: [4, 2], min: [2, 1],
+    settings(body, cfg, ctx, close) {
+      body.classList.add('form');
+      body.innerHTML = `<p class="muted">Off Deck controla las luces a través de <b>Home Assistant</b>, que funciona con casi cualquier marca (Philips Hue, Tapo, Govee, Yeelight, Xiaomi, Tuya…). Si aún no tienes luces, este widget queda listo para cuando las tengas.</p>
+        <ol class="muted dc-steps"><li>Instala Home Assistant y añade tus luces.</li><li>En Home Assistant: tu perfil → <b>Seguridad</b> → <b>Tokens de acceso de larga duración</b> → Crear token.</li><li>Pega aquí la dirección y el token <b>desde el PC</b>.</li></ol>
+        <form class="btn-form"><label>Dirección de Home Assistant<input name="url" placeholder="http://homeassistant.local:8123"></label>
+          <label>Token<input name="token" type="password" autocomplete="off" placeholder="(se queda como está si lo dejas vacío)"></label>
+          <label>Mostrar solo estas luces (opcional)<input name="only" value="${esc(cfg.only || '')}" placeholder="salón, escritorio"></label>
+          <p class="muted lg-msg"></p><button class="pick primary">Guardar</button></form>`;
+      const f = body.querySelector('form'), msg = body.querySelector('.lg-msg');
+      ctx.api('/api/lights').then(d => { f.url.value = d.url || ''; msg.textContent = d.configured ? (d.error ? '⚠ ' + d.error : `✔ Conectado: ${d.lights.length} luces encontradas.`) : ''; }).catch(() => {});
+      f.onsubmit = async e => {
+        e.preventDefault(); cfg.only = f.only.value.trim(); await ctx.save();
+        if (f.url.value.trim()) {
+          msg.textContent = 'Probando conexión…';
+          try { await post(ctx, '/api/lights/config', { url: f.url.value, token: f.token.value }); }
+          catch (err) { msg.textContent = /PC/.test(err.message) ? 'La dirección y el token se configuran desde el PC.' : err.message; return; }
+        }
+        close();
+      };
+    },
+    create(el, cfg, ctx) {
+      el.classList.add('lg');
+      let list = [];
+      const only = String(cfg.only || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+      const paint = d => {
+        if (!d.configured) { el.innerHTML = '<div class="empty"><span class="w-ico">💡</span><button class="pick primary">Conectar luces</button></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
+        list = d.lights.filter(l => !only.length || only.some(o => l.name.toLowerCase().includes(o)));
+        if (d.error) { el.innerHTML = `<p class="hint">⚠ ${esc(d.error)}</p>`; return; }
+        el.innerHTML = list.length ? list.map((l, i) => `<button class="lg-l${l.on ? ' on' : ''}" data-i="${i}" style="${l.color && l.on ? `--lc:${esc(l.color)}` : ''}"><span class="lg-ico">💡</span><b>${esc(l.name)}</b>${l.bri != null && l.on ? `<small>${l.bri}%</small><input type="range" min="1" max="100" value="${l.bri}" aria-label="Brillo de ${esc(l.name)}">` : ''}</button>`).join('') : '<p class="hint">No hay luces en Home Assistant.</p>';
+      };
+      const load = () => ctx.api('/api/lights').then(paint).catch(err => { el.innerHTML = `<p class="hint">${esc(err.message)}</p>`; });
+      el.addEventListener('click', async e => {
+        if (e.target.matches('input[type=range]') || editing()) return;
+        const b = e.target.closest('.lg-l'); if (!b) return;
+        const l = list[+b.dataset.i]; b.classList.toggle('on');
+        try { await post(ctx, '/api/lights', { id: l.id, op: 'toggle' }); } catch (err) { ctx.toast(err.message); }
+        setTimeout(load, 600);
+      });
+      el.addEventListener('change', async e => {
+        if (!e.target.matches('input[type=range]')) return;
+        const l = list[+e.target.closest('.lg-l').dataset.i];
+        try { await post(ctx, '/api/lights', { id: l.id, op: 'bri', value: e.target.value }); } catch (err) { ctx.toast(err.message); }
+        setTimeout(load, 600);
+      });
+      load(); const id = setInterval(load, 15000);
+      return { destroy: () => clearInterval(id) };
     },
   };
 

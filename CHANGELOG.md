@@ -1,5 +1,13 @@
 # Off Deck — novedades
 
+## 1.8.0
+- **Macros**: un botón puede hacer varias cosas seguidas. Por ejemplo, abrir TFT, abrir Discord, pasar el audio a los auriculares e ir a la página TFT. Pasos disponibles: abrir apps, webs o carpetas; atajos; música; salida de audio; Discord; OBS; ir a una página; petición web o luces; esperar; bloquear o suspender. Muchos de estos pasos también sirven como botón suelto.
+- **Perfiles automáticos por app**: en *Páginas* puedes elegir con un toque, entre las apps que has usado hace poco, cuáles abren cada página. Nueva opción para volver a la página en la que estabas al dejar de usar esa app.
+- **Temperaturas**: widget con la CPU y la gráfica en °C, en verde, ámbar o rojo, y la máxima del día. La gráfica NVIDIA funciona sin instalar nada. Para la CPU (y gráficas AMD o Intel) hay que tener abierto LibreHardwareMonitor con su Remote Web Server activado. OFFI se queja si algo pasa de 88 °C.
+- **Pomodoro con estadísticas**: bloques de concentración y descansos (también largos), compartidos entre la tablet y las pantallas. Muestra los minutos de hoy, el gráfico de la semana y la racha de días. OFFI te felicita y gana experiencia con cada bloque.
+- **Luces**: widget para encender, apagar y regular el brillo con Home Assistant (Hue, Tapo, Govee, Yeelight, Tuya…). Queda listo para cuando tengas luces. El paso "Petición web" de las macros sirve para otros sistemas.
+- **Arreglo importante**: los botones y Discord no encontraban su widget en las pantallas de Windows creadas desde la app de escritorio ("Ese botón ya no existe" o "Atajo no disponible"). Ya funcionan en todas las pantallas.
+
 ## 1.7.0
 - **Discord con la API oficial**: los botones silencian y ensordecen de verdad y muestran el estado real (también si lo cambias desde Discord). Además ves tu canal de voz con los avatares de quien está dentro, que se iluminan en verde cuando hablan. Se conecta una vez desde el PC en los ajustes del widget (Client ID y Client Secret de tu aplicación de Discord). Los atajos de teclado siguen disponibles como alternativa.
 - **Ventanas integradas**: la app de escritorio y el editor ya no tienen la barra blanca de Windows; los botones de minimizar, maximizar y cerrar van sobre fondo oscuro.
