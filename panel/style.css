@@ -946,3 +946,8 @@ html{--viewport-w:100vw;--viewport-h:100vh}body{min-width:0;min-height:0}#board{
 .st-head select { flex: 1; }
 .st-head .acts { display: flex; gap: 4px; } .st-head .acts button { width: 30px; height: 30px; border: 0; border-radius: 8px; background: rgba(127,127,127,.18); color: var(--text); }
 .st-val { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .st-val > select, .st-val > input { flex: 1; min-width: 140px; } .st-val small { flex-basis: 100%; }
+.dc-mode { display: flex !important; flex-direction: row !important; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 12px; background: rgba(127,127,127,.08); cursor: pointer; }
+.dc-mode input { margin-top: 3px; accent-color: var(--accent); }
+.dc-mode small { font-size: 11px; }
+.dc-keys, .dc-api { padding: 0 6px 6px; display: flex; flex-direction: column; gap: 8px; } .dc-keys[hidden], .dc-api[hidden] { display: none; }
+.dc-count { min-height: 1.3em; font-size: 13px; }

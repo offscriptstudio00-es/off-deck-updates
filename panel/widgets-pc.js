@@ -214,70 +214,70 @@
   };
 
   // ======================= DISCORD =======================
+  // Modo sencillo (por defecto, sin configurar nada): Micro = micrófono de Windows; Sonido = silencia el audio de Discord.
+  // Modo atajos: pulsa las teclas que hayas puesto en Discord. Modo API: la API oficial (avanzado).
   W.discord = {
-    name: 'Discord', desc: 'Silenciarte, ensordecerte y ver quién habla', size: [3, 2], min: [2, 1],
+    name: 'Discord', desc: 'Silenciar el micro y el sonido de Discord', size: [3, 2], min: [2, 1],
     settings(body, cfg, ctx, close) {
       body.classList.add('form');
-      body.innerHTML = `<div class="dc-cfg"><p class="dc-st muted">Cargando…</p>
-        <details open><summary><b>Conectar con la API oficial de Discord</b> (recomendado)</summary>
-        <p class="muted">Off Deck habla directamente con Discord: los botones funcionan siempre y ves si estás silenciado de verdad y quién habla en tu canal. Se hace una sola vez, <b>desde el PC</b>:</p>
-        <ol class="muted dc-steps">
-          <li>Entra en <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b> → nombre «Off Deck».</li>
-          <li>En <b>OAuth2</b>: copia el <b>Client ID</b>, pulsa <b>Reset Secret</b> y copia el <b>Client Secret</b>. En <b>Redirects</b> añade <code>http://localhost</code> y guarda.</li>
-          <li>Pégalos aquí, pulsa <b>Conectar</b> y acepta la ventana que aparece en Discord.</li></ol>
-        <form class="btn-form dc-api">
+      const mode = cfg.mode || 'simple';
+      body.innerHTML = `<form class="btn-form dc-cfg">
+        <label class="dc-mode"><input type="radio" name="mode" value="simple" ${mode === 'simple' ? 'checked' : ''}><span><b>Sencillo</b> (recomendado, no hay que configurar nada)<br><small class="muted">Micro silencia el micrófono del PC (en Discord y en todo lo demás). Sonido silencia solo el audio de Discord.</small></span></label>
+        <label class="dc-mode"><input type="radio" name="mode" value="keys" ${mode === 'keys' ? 'checked' : ''}><span><b>Atajos de Discord</b><br><small class="muted">Usa los botones propios de Discord. Hay que grabar dos teclas en Discord una vez.</small></span></label>
+        <div class="dc-keys" ${mode === 'keys' ? '' : 'hidden'}>
+          <ol class="muted dc-steps"><li>En Discord: <b>Ajustes → Atajos de teclado → Añadir atajo</b> → <b>Activar/desactivar silencio</b>.</li>
+            <li>Pulsa <b>Enviar a Discord</b> y, en la cuenta atrás, pulsa <b>Grabar atajo</b> en Discord.</li><li>Repite con ensordecer.</li></ol>
+          <label>Atajo de silenciar<input name="muteKeys" placeholder="f13" value="${esc(cfg.muteKeys || '')}"></label>
+          <button type="button" class="pick" data-send="mute">Enviar a Discord (silenciar)</button>
+          <label>Atajo de ensordecer<input name="deafKeys" placeholder="f14" value="${esc(cfg.deafKeys || '')}"></label>
+          <button type="button" class="pick" data-send="deafen">Enviar a Discord (ensordecer)</button>
+        </div>
+        <label class="dc-mode"><input type="radio" name="mode" value="api" ${mode === 'api' ? 'checked' : ''}><span><b>API oficial</b> (avanzado)<br><small class="muted">Estado real y quién habla en tu canal. Requiere crear una aplicación en el portal de desarrolladores de Discord.</small></span></label>
+        <div class="dc-api" ${mode === 'api' ? '' : 'hidden'}>
+          <ol class="muted dc-steps"><li><a href="https://discord.com/developers/applications" target="_blank" rel="noopener">discord.com/developers/applications</a> → <b>New Application</b>.</li>
+            <li>En <b>OAuth2</b>: copia el <b>Client ID</b> y el <b>Client Secret</b> (Reset Secret). En <b>Redirects</b> añade <code>http://localhost</code> y guarda.</li>
+            <li>Desde el PC, pégalos aquí y pulsa <b>Conectar</b>. Acepta la ventana que aparece en Discord.</li></ol>
           <label>Client ID<input name="clientId" inputmode="numeric" autocomplete="off"></label>
           <label>Client Secret<input name="clientSecret" type="password" autocomplete="off"></label>
-          <button class="pick primary">Conectar</button> <button type="button" class="pick dc-auth">Volver a autorizar</button> <button type="button" class="pick dc-off">Desconectar</button>
-        </form></details>
-        <details><summary><b>Atajos de teclado</b> (si no usas la API)</summary>
-        <ol class="muted dc-steps"><li>En Discord: <b>Ajustes → Atajos de teclado → Añadir atajo</b> → <b>Activar/desactivar silencio</b>.</li>
-          <li>Pulsa <b>Enviar a Discord</b> y, en la cuenta atrás de 5 s, pulsa <b>Grabar atajo</b> en Discord.</li><li>Repite con ensordecer.</li></ol>
-        <form class="btn-form dc-keys">
-          <label>Atajo de silenciar<input name="muteKeys" placeholder="f13"></label>
-          <button type="button" class="pick" data-send="mute">Enviar a Discord (silenciar)</button>
-          <label>Atajo de ensordecer<input name="deafKeys" placeholder="f14"></label>
-          <button type="button" class="pick" data-send="deafen">Enviar a Discord (ensordecer)</button>
-          <button class="pick primary">Guardar atajos</button>
-        </form></details>
-        <p class="muted dc-count" aria-live="polite"></p></div>`;
-      const st = body.querySelector('.dc-st'), count = body.querySelector('.dc-count');
-      const api = body.querySelector('.dc-api'), keys = body.querySelector('.dc-keys');
-      const paintSt = d => {
-        st.textContent = !d.configured ? 'Sin conectar a la API: se usan los atajos de teclado.' : !d.running ? 'Configurado. Abre Discord en el PC para conectar.' : d.authorized ? `✔ Conectado a Discord${d.user ? ' como ' + d.user.name : ''}.` : 'Discord abierto, falta autorizar Off Deck (pulsa «Volver a autorizar»).';
-        if (d.error) st.textContent += ' · ' + d.error;
-      };
-      const off = ctx.on('discord', paintSt);
-      keys.muteKeys.value = cfg.muteKeys || ''; keys.deafKeys.value = cfg.deafKeys || '';
+          <button type="button" class="pick" data-connect>Conectar</button>
+        </div>
+        <p class="dc-count" aria-live="polite"></p>
+        <button class="pick primary">Guardar</button></form>`;
+      const f = body.querySelector('form'), count = body.querySelector('.dc-count');
       const msg = t => { count.textContent = t; };
-      const authorize = async () => { msg('Mira Discord en el PC: acepta la ventana de permiso…'); try { await post(ctx, '/api/discord/authorize'); msg('✔ Listo.'); } catch (e) { msg(e.message); } };
-      api.onsubmit = async e => {
-        e.preventDefault();
-        try { await post(ctx, '/api/discord/config', { clientId: api.clientId.value, clientSecret: api.clientSecret.value }); api.clientSecret.value = ''; await authorize(); }
-        catch (err) { msg(/403|PC/.test(err.message) ? 'Esto se configura desde el PC (el Client Secret no viaja por la red).' : err.message); }
-      };
-      body.querySelector('.dc-auth').onclick = authorize;
-      body.querySelector('.dc-off').onclick = async () => { try { await post(ctx, '/api/discord/disconnect'); msg('Desconectado.'); } catch (e) { msg(e.message); } };
-      const store = async () => { cfg.muteKeys = keys.muteKeys.value.trim(); cfg.deafKeys = keys.deafKeys.value.trim(); await ctx.save(); };
-      keys.querySelectorAll('[data-send]').forEach(b => b.onclick = async () => {
+      f.addEventListener('change', e => { if (e.target.name === 'mode') { f.querySelector('.dc-keys').hidden = e.target.value !== 'keys'; f.querySelector('.dc-api').hidden = e.target.value !== 'api'; msg(''); } });
+      const store = async () => { cfg.mode = f.mode.value; cfg.muteKeys = f.muteKeys.value.trim(); cfg.deafKeys = f.deafKeys.value.trim(); await ctx.save(); };
+      f.querySelectorAll('[data-send]').forEach(b => b.onclick = async () => {
         await store();
         for (let n = 5; n > 0; n--) { msg(`Pulsando en ${n}…`); await new Promise(r => setTimeout(r, 1000)); }
         try { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.send, display: ctx.displayId || '' }); msg('✔ Enviado. Si Discord lo ha grabado, ya está listo.'); }
-        catch (err) { msg(err.message); }
+        catch (err) { msg('⚠ ' + err.message); }
       });
-      keys.onsubmit = async e => { e.preventDefault(); await store(); off(); close(); };
+      f.querySelector('[data-connect]').onclick = async () => {
+        msg('Guardando…');
+        try { await post(ctx, '/api/discord/config', { clientId: f.clientId.value, clientSecret: f.clientSecret.value }); }
+        catch (err) { return msg('⚠ ' + (/PC/.test(err.message) ? 'Esto se hace desde el PC: el Client Secret no viaja por la red.' : err.message)); }
+        msg('Ahora mira Discord en el PC y acepta la ventana de permiso… (si no aparece en 30 s, Discord no ha dado permiso a tu aplicación)');
+        try { await post(ctx, '/api/discord/authorize'); msg('✔ Conectado a Discord.'); await store(); }
+        catch (err) { msg('⚠ ' + err.message); }
+      };
+      ctx.api('/api/discord').then(d => { if (cfg.mode === 'api') msg(d.authorized ? '✔ Conectado a Discord.' : d.configured ? (d.running ? 'Falta aceptar el permiso en Discord: pulsa Conectar.' : 'Abre Discord en el PC.') : ''); }).catch(() => {});
+      f.onsubmit = async e => { e.preventDefault(); await store(); close(); };
     },
     create(el, cfg, ctx) {
       el.classList.add('dc');
+      const mode = cfg.mode || 'simple';
       const st = (window.__offdeckDiscord = window.__offdeckDiscord || {});
-      let live = null;
+      let live = null, micMuted = false, dcMuted = false;
       el.innerHTML = `<div class="dc-btns"><button class="dc-btn" data-k="mute"><span>🎙️</span><b>Micro</b></button><button class="dc-btn" data-k="deafen"><span>🎧</span><b>Sonido</b></button></div><div class="dc-voice" hidden><div class="dc-ch"></div><div class="dc-people"></div></div>`;
       const voice = el.querySelector('.dc-voice');
       const paint = () => {
-        const mute = live ? live.mute || live.deaf : (st.mute || st.deafen), deaf = live ? live.deaf : st.deafen;
+        let mute, deaf;
+        if (live) { mute = live.mute || live.deaf; deaf = live.deaf; }
+        else if (mode === 'simple') { mute = micMuted; deaf = dcMuted; }
+        else { mute = st.mute || st.deafen; deaf = st.deafen; }
         el.querySelector('[data-k=mute]').classList.toggle('off', !!mute);
         el.querySelector('[data-k=deafen]').classList.toggle('off', !!deaf);
-        el.classList.toggle('live', !!live);
         const ch = live && live.channel;
         voice.hidden = !ch;
         if (ch) {
@@ -285,18 +285,31 @@
           el.querySelector('.dc-people').innerHTML = ch.members.map(m => `<span class="dc-p${m.speaking ? ' talk' : ''}${m.mute ? ' muted' : ''}" title="${esc(m.name)}">${m.avatar ? `<img src="${esc(m.avatar)}" alt="">` : `<i>${esc(m.name.slice(0, 1).toUpperCase())}</i>`}<em>${esc(m.name)}</em></span>`).join('');
         }
       };
-      const off = ctx.on('discord', d => { live = d && d.authorized ? d : null; paint(); });
+      const offs = [ctx.on('discord', d => { live = mode === 'api' && d && d.authorized ? d : null; paint(); })];
+      let pollId = 0;
+      if (mode === 'simple') {
+        offs.push(ctx.on('mic', m => { micMuted = !!(m && m.muted); paint(); }));
+        const poll = () => ctx.api('/api/mixer').then(list => { const d = (list || []).find(x => /^discord/i.test(x.name)); dcMuted = !!(d && d.muted); paint(); }).catch(() => {});
+        poll(); pollId = setInterval(poll, 4000);
+      }
       el.onclick = async e => {
         const b = e.target.closest('[data-k]'); if (!b || editing()) return;
+        const k = b.dataset.k;
         try {
-          if (live) await post(ctx, '/api/discord/toggle', { what: b.dataset.k === 'deafen' ? 'deaf' : 'mute' });
-          else { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k, display: ctx.displayId || '' }); st[b.dataset.k] = !st[b.dataset.k]; paint(); }
+          if (live) await post(ctx, '/api/discord/toggle', { what: k === 'deafen' ? 'deaf' : 'mute' });
+          else if (mode === 'simple') {
+            if (k === 'mute') { micMuted = !micMuted; paint(); await ctx.api('/api/mic', { method: 'POST' }); }
+            else {
+              const list = await ctx.api('/api/mixer'); const d = (list || []).find(x => /^discord/i.test(x.name));
+              if (!d) return ctx.toast('Discord no está abierto o aún no ha sonado nada');
+              dcMuted = !d.muted; paint(); await post(ctx, '/api/mixer', { name: d.name, mute: true });
+            }
+          } else { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: k, display: ctx.displayId || '' }); st[k] = !st[k]; paint(); }
         } catch (err) { ctx.toast(err.message); }
       };
-      // Sin API, mantener pulsado vuelve a sincronizar el dibujo si se ha desfasado con Discord
-      el.oncontextmenu = e => { e.preventDefault(); if (live) return; st.mute = st.deafen = false; paint(); ctx.toast('Estado reiniciado'); };
+      el.oncontextmenu = e => { e.preventDefault(); if (mode !== 'keys') return; st.mute = st.deafen = false; paint(); ctx.toast('Estado reiniciado'); };
       paint();
-      return { destroy: off };
+      return { destroy: () => { offs.forEach(f => f()); clearInterval(pollId); } };
     },
   };
 

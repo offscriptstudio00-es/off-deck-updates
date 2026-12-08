@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.8.0';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.8.1';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -226,9 +226,23 @@ async function runAction(a, depth = 0) {
   if (a.type === 'audio') { if (!a.devid) throw new Error('Falta la salida de audio'); return sys.command({ cmd: 'output', devid: String(a.devid) }); }
   if (a.type === 'discord') {
     const [what, val] = String(a.op || 'mute').split('-');
-    if (discord.state.authorized) return val ? discord.set(what === 'deaf' ? 'deaf' : 'mute', val === 'on') : discord.toggle(what === 'deaf' ? 'deaf' : 'mute');
-    if (val) throw new Error('Para silenciar/activar exacto conecta Discord por API (ajustes del widget de Discord)');
     const dw = allWidgets().find(w => w.type === 'discord');
+    const mode = (dw && dw.cfg.mode) || 'simple';
+    if (mode === 'api' && discord.state.authorized) return val ? discord.set(what === 'deaf' ? 'deaf' : 'mute', val === 'on') : discord.toggle(what === 'deaf' ? 'deaf' : 'mute');
+    if (mode !== 'keys') {
+      // Sencillo: micro de Windows y audio de Discord en el mezclador
+      if (what !== 'deaf') {
+        const muted = !!(sys.state.mic && sys.state.mic.muted);
+        if (!val || (val === 'on') !== muted) await sys.command({ cmd: 'micmute' });
+        return;
+      }
+      const list = (await sys.command({ cmd: 'apps' })) || [];
+      const d = list.find(x => /^discord/i.test(x.name));
+      if (!d) throw new Error('Discord no está abierto o aún no ha sonado nada');
+      if (!val || (val === 'on') !== !!d.muted) await sys.command({ cmd: 'appmute', name: d.name });
+      return;
+    }
+    if (val) throw new Error('Con atajos de teclado solo se puede alternar (silenciar/activar)');
     const combo = what === 'deaf' ? ((dw && dw.cfg.deafKeys) || 'f14') : ((dw && dw.cfg.muteKeys) || 'f13');
     return sys.command({ cmd: 'keys', vk: sys.parseKeys(combo) });
   }

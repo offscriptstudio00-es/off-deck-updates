@@ -1,5 +1,10 @@
 # Off Deck — novedades
 
+## 1.8.1
+- **Discord sin configurar nada**: el widget funciona nada más ponerlo. *Micro* silencia el micrófono del PC y *Sonido* silencia el audio de Discord, y los dos muestran su estado real. Los atajos de teclado y la API oficial quedan como opciones en los ajustes del widget.
+- Las macros con pasos de Discord usan el modo que tengas elegido en el widget.
+- Al conectar la API de Discord ahora se ve en todo momento qué está pasando, y los errores aparecen en pantalla.
+
 ## 1.8.0
 - **Macros**: un botón puede hacer varias cosas seguidas. Por ejemplo, abrir TFT, abrir Discord, pasar el audio a los auriculares e ir a la página TFT. Pasos disponibles: abrir apps, webs o carpetas; atajos; música; salida de audio; Discord; OBS; ir a una página; petición web o luces; esperar; bloquear o suspender. Muchos de estos pasos también sirven como botón suelto.
 - **Perfiles automáticos por app**: en *Páginas* puedes elegir con un toque, entre las apps que has usado hace poco, cuáles abren cada página. Nueva opción para volver a la página en la que estabas al dejar de usar esa app.
