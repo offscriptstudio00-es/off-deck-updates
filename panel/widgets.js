@@ -1140,7 +1140,7 @@
   }
 
   // Utilidades compartidas con widgets-pc.js
-  window.OD = { esc, fmtBytes, fmtNum, editing, withKey, slider, ICON, ring, isVertical };
+  window.OD = { esc, fmtBytes, fmtNum, editing, withKey, slider, ICON, ring, isVertical, steps: { types: STEP_TYPES, fields: stepFields, read: readStep } };
 
   window.DEFAULT_WIDGETS = [
     { type: 'clock', x: 0, y: 0, w: 4, h: 2 },

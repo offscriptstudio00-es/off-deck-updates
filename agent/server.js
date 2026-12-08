@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.11.1';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.12.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -43,6 +43,7 @@ const lights = require('./lights');
 const riot = require('./riot');
 const notifs = require('./notifs');
 const ox = require('./offscript');
+const auto = require('./automations');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -159,6 +160,14 @@ lights.load(DATA_DIR);
 riot.load(DATA_DIR);
 notifs.start();
 ox.load(DATA_DIR);
+auto.load(DATA_DIR, a => runAction(a));
+auto.on('fired', f => { broadcast('auto', f); console.log(`  ⚡ Automatización: ${f.name}${f.info ? ' (' + f.info + ')' : ''}`); });
+auto.on('say', t => offi.say(t));
+auto.onStart();
+focus.on('done', d => auto.onFocus(d));
+riot.on('game', g => auto.onTftGame(g));
+let lastNotifId = null;
+notifs.on('state', st => { const items = st.items || []; const max = items.length ? Math.max(...items.map(n => n.id)) : 0; if (lastNotifId != null) items.filter(n => n.id > lastNotifId).forEach(n => auto.onNotif(n)); lastNotifId = Math.max(lastNotifId || 0, max); });
 ox.on('prior', st => broadcast('prior', st));
 ox.on('hoi', st => broadcast('hoi', st));
 ox.on('hoi-new', c => offi.onChat(c));
@@ -171,12 +180,12 @@ focus.on('done', d => offi.onFocus(d));
 discord.on('state', st => broadcast('discord', st));
 offi.on('state', st => broadcast('offi-life', st));
 offi.on('react', r => broadcast('offi-react', r));
-sys.on('stats', s => { broadcast('stats', s); offi.onStats(s); });
-sys.on('media', m => { broadcast('media', m); offi.onMedia(m); });
+sys.on('stats', s => { broadcast('stats', s); offi.onStats(s); auto.onStats(s); });
+sys.on('media', m => { broadcast('media', m); offi.onMedia(m); auto.onMedia(m); });
 sys.on('vol', v => broadcast('vol', v));
-sys.on('temps', t => { broadcast('temps', t); offi.onTemps(t); });
+sys.on('temps', t => { broadcast('temps', t); offi.onTemps(t); auto.onTemps(t); });
 sys.on('mic', v => broadcast('mic', v));
-sys.on('fg', v => broadcast('fg', v));
+sys.on('fg', v => { broadcast('fg', v); auto.onFg(v && v.name); });
 online.on('net', n => broadcast('net', n));
 obs.on('obs', o => broadcast('obs', o));
 
@@ -234,6 +243,7 @@ async function runAction(a, depth = 0) {
     }
     return { page };
   }
+  if (a.type === 'brightness') return sys.latest('bright', () => ({ cmd: 'setbright', level: Math.max(0, Math.min(100, Math.round(+a.level || 0))) }));
   if (a.type === 'wait') return new Promise(r => setTimeout(r, Math.max(200, Math.min(30000, (+a.secs || 1) * 1000))));
   if (a.type === 'page') return { page: String(a.page || '') };
   if (a.type === 'audio') { if (!a.devid) throw new Error('Falta la salida de audio'); return sys.command({ cmd: 'output', devid: String(a.devid) }); }
@@ -424,6 +434,7 @@ route('GET', '/api/stream', (req, res) => {
   w('notifs', notifs.state);
   w('prior', ox.state.prior);
   w('hoi', ox.state.hoi);
+  w('autostate', auto.state);
   w('prios', readJSON(path.join(DATA_DIR, 'prios.json'), []));
   if (sys.state.stats) w('stats', sys.state.stats);
   w('media', sys.state.media);
@@ -573,6 +584,11 @@ route('POST', /^\/api\/ox\/(prior|hoi)$/, async (req, res, url, m) => {
   const b = await readBody(req, 8192);
   try { send(res, 200, m[1] === 'prior' ? await ox.priorAct(b) : await ox.hoiAct(b)); } catch (e) { send(res, 400, { error: e.message }); }
 });
+
+// ---------- Automatizaciones ----------
+route('GET', '/api/automations', (req, res) => send(res, 200, auto.list()));
+route('PUT', '/api/automations', async (req, res) => { try { send(res, 200, auto.set(await readBody(req, 512 * 1024))); } catch (e) { send(res, 400, { error: e.message }); } });
+route('POST', '/api/automations/test', async (req, res) => { const { id } = await readBody(req, 512); try { await auto.test(String(id)); send(res, 200, { ok: true }); } catch (e) { send(res, 400, { error: e.message }); } });
 
 // ---------- Prioridades ----------
 route('GET', '/api/prios', (req, res) => send(res, 200, readJSON(path.join(DATA_DIR, 'prios.json'), [])));
