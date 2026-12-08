@@ -6,6 +6,20 @@
   const TIERS = ['S', 'A', 'B', 'C'];
   const ITEM_TABS = [['full', 'Completos'], ['base', 'Componentes'], ['emblem', 'Emblemas'], ['artifact', 'Artefactos'], ['radiant', 'Radiantes'], ['set', 'Del set']];
   const STYLE = { 1: 'bronze', 2: 'silver', 3: 'silver', 4: 'gold', 5: 'gold', 6: 'prism' };
+  // Guías de subida de nivel típicas (como las de MetaTFT): nivel → ronda en la que subir
+  const LEVEL_PRESETS = {
+    fast8: { name: 'Fast 8 (estándar)', steps: [[4, '2-1'], [5, '2-5'], [6, '3-2'], [7, '3-5'], [8, '4-2', 'Rolldown'], [9, '5-1']] },
+    fast9: { name: 'Fast 9', steps: [[4, '2-1'], [5, '2-5'], [6, '3-2'], [7, '3-5'], [8, '4-1'], [9, '4-5', 'Rolldown']] },
+    lvl7: { name: 'Reroll 3 de coste (nivel 7)', steps: [[4, '2-1'], [5, '2-5'], [6, '3-2'], [7, '3-5', 'Slowroll con +50'], [8, '5-1']] },
+    lvl6: { name: 'Reroll 2 de coste (nivel 6)', steps: [[4, '2-1'], [5, '2-5'], [6, '3-1', 'Slowroll con +50'], [7, '4-1'], [8, '4-5']] },
+    lvl5: { name: 'Reroll 1 de coste (nivel 5)', steps: [[4, '2-1'], [5, '2-5', 'Slowroll con +50'], [6, '3-5'], [7, '4-1'], [8, '4-5']] },
+  };
+  const levelsOf = c => (c.levels || []).filter(l => l.lvl && l.stage);
+  const levelStrip = (c, cur) => {
+    const ls = levelsOf(c); if (!ls.length) return '';
+    const next = cur ? ls.find(l => l.lvl > cur) : null;
+    return `<div class="tc-levels">${ls.map(l => `<span class="tc-lv${cur && l.lvl <= cur ? ' done' : ''}${next === l ? ' next' : ''}" title="${esc(l.note || '')}"><b>${l.lvl}</b>${esc(l.stage)}${l.note ? `<em>${esc(l.note)}</em>` : ''}</span>`).join('')}</div>`;
+  };
 
   // Datos compartidos por todos los widgets de comps
   let tftData = null, tftLoading = null;
@@ -76,7 +90,8 @@
     name: 'Mis comps (TFT)', desc: 'Tus composiciones de TFT con campeones, objetos y posiciones', size: [6, 4], min: [3, 2],
     create(el, cfg, ctx) {
       el.classList.add('tc');
-      let comps = [], idx = 0;
+      let comps = [], idx = 0, live = null;
+      const offRank = ctx.on('tftrank', r => { const l = r && r.inGame && r.live && r.live.level ? r.live : null; if ((l && l.level) !== (live && live.level)) { live = l; paint(); } });
       const paint = () => {
         if (!tftData) { el.innerHTML = '<p class="hint">Cargando datos de TFT…</p>'; return; }
         if (!comps.length) {
@@ -96,6 +111,7 @@
             <button class="tc-nav" data-nav="1" aria-label="Siguiente">›</button>
           </div>
           <div class="tc-traits">${traitChips(c)}</div>
+          ${levelStrip(c, live && live.level)}
           <div class="tc-main${hasBoard ? ' with-board' : ''}">
             <div class="tc-units">${(c.units || []).map(u => unitTile(u)).join('')}</div>
             ${hasBoard ? boardHtml(c) : ''}
@@ -131,9 +147,50 @@
       });
       const off = ctx.on('comps', load);
       load();
-      return { destroy: () => { off(); ro.disconnect(); } };
+      return { destroy: () => { off(); offRank(); ro.disconnect(); } };
     },
     settings: compsEditor,
+  };
+
+  // ======================= RANGO Y LP =======================
+  // Emblema propio (dibujado aquí, sin imágenes de Riot) con el color de cada liga
+  const TIER_COL = { IRON: ['#6b6460', '#3b3633'], BRONZE: ['#c0805a', '#6e3f26'], SILVER: ['#c8d1db', '#6f7c8a'], GOLD: ['#f3c862', '#a06d1c'], PLATINUM: ['#62d2c4', '#21706a'],
+    EMERALD: ['#3fd68a', '#11704a'], DIAMOND: ['#8fb6ff', '#3d4fb8'], MASTER: ['#d58cff', '#6b2aa3'], GRANDMASTER: ['#ff7a7a', '#9c1f2a'], CHALLENGER: ['#ffe58a', '#3a8ad6'],
+    GRAY: ['#b8b8b8', '#5e5e5e'], GREEN: ['#7ee08a', '#2f7d3a'], BLUE: ['#7fb2ff', '#2d58b0'], PURPLE: ['#c99bff', '#6235a8'], ORANGE: ['#ffb35c', '#b0561a'] };
+  const emblem = tier => {
+    const [a, b] = TIER_COL[tier] || ['#555c6b', '#2a2f3a'], id = 'g' + Math.random().toString(36).slice(2, 7);
+    const crown = ['MASTER', 'GRANDMASTER', 'CHALLENGER'].includes(tier);
+    return `<svg class="rk-emblem" viewBox="0 0 100 100"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+      <path d="M50 4 88 26v48L50 96 12 74V26z" fill="url(#${id})" stroke="rgba(255,255,255,.55)" stroke-width="2.5"/>
+      <path d="M50 18 75 32v36L50 82 25 68V32z" fill="rgba(0,0,0,.22)" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>
+      <path d="M50 30 63 50 50 70 37 50z" fill="${a}" stroke="rgba(255,255,255,.7)" stroke-width="1.5"/>
+      ${crown ? `<path d="M30 12 40 22 50 8 60 22 70 12 66 28H34z" fill="${a}" stroke="rgba(255,255,255,.7)" stroke-width="1.5"/>` : ''}</svg>`;
+  };
+  const QUEUES = [['RANKED_TFT', 'Clasificatoria'], ['RANKED_TFT_DOUBLE_UP', 'Doble'], ['RANKED_TFT_TURBO', 'Hiperrápida']];
+  window.WIDGETS.tftrank = {
+    name: 'Rango TFT', desc: 'Tu liga, LP y últimas partidas (con el cliente abierto)', size: [3, 3], min: [2, 2],
+    fields: [{ key: 'queue', label: 'Cola', type: 'select', options: QUEUES }],
+    create(el, cfg, ctx) {
+      el.classList.add('rk');
+      const off = ctx.on('tftrank', r => {
+        const q = (r.queues || {})[cfg.queue || 'RANKED_TFT'];
+        const hist = (r.history || []).filter(g => !cfg.queue || cfg.queue === 'RANKED_TFT' ? !g.queue || /RANKED_TFT$|^$/.test(g.queue) || g.placement : g.queue === cfg.queue).slice(0, 8);
+        if (!q || !q.tier) {
+          el.innerHTML = `<div class="rk-empty">${emblem('')}<b>${r.connected ? 'Sin clasificar' : 'Abre TFT'}</b><small>${r.connected ? 'Juega tus partidas de colocación' : 'Se lee del cliente de Riot de este PC'}</small></div>`;
+          return;
+        }
+        const lp = q.rated ? q.lp : Math.max(0, Math.min(100, q.lp || 0));
+        const last = (r.history || [])[0];
+        const avg = hist.filter(g => g.placement).reduce((a, g, _, arr) => a + g.placement / arr.length, 0);
+        el.innerHTML = `<div class="rk-top">${emblem(q.tier)}
+            <div class="rk-info"><b>${esc(q.tierEs || q.tier)} ${esc(q.division || '')}</b>
+              <span>${q.lp != null ? `${q.lp} ${q.rated ? 'puntos' : 'LP'}` : ''}${last && last.lpDelta != null && Date.now() - last.at < 3 * 3600e3 ? ` <em class="${last.lpDelta >= 0 ? 'up' : 'down'}">${last.lpDelta >= 0 ? '+' : ''}${last.lpDelta}</em>` : ''}</span>
+              ${q.rated ? '' : `<i class="rk-bar"><u style="width:${lp}%"></u></i>`}
+              <small>${q.wins ? `${q.wins} top 4` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}${r.inGame ? ' · <b class="rk-live">EN PARTIDA</b>' : ''}</small></div></div>
+          ${hist.length ? `<div class="rk-hist">${hist.map(g => `<span class="p${g.placement || 0}" title="${g.placement ? g.placement + 'º' : '?'}${g.lpDelta != null ? ' · ' + (g.lpDelta > 0 ? '+' : '') + g.lpDelta + ' LP' : ''}">${g.placement || '·'}</span>`).join('')}</div>` : ''}`;
+      });
+      return { destroy: off };
+    },
   };
 
   // ======================= EDITOR =======================
@@ -155,13 +212,23 @@
         <ul class="ev-list">${comps.map((c, i) => `<li><span class="bl-item">${c.tier ? `<span class="tc-tier t${esc(c.tier)}">${esc(c.tier)}</span>` : ''}<b>${esc(c.name || 'Sin nombre')}</b>
             <span class="tc-mini">${(c.units || []).slice(0, 8).map(u => byId[u.id] ? `<img src="${esc(byId[u.id].icon)}" alt="">` : '').join('')}</span></span>
           <span class="acts"><button data-up="${i}" aria-label="Subir">↑</button><button data-edit="${i}" aria-label="Editar">✎</button><button data-dup="${i}" aria-label="Duplicar">⧉</button><button data-del="${i}" aria-label="Borrar">✕</button></span></li>`).join('') || '<li class="hint">Aún no tienes comps guardadas.</li>'}</ul>
-        <div class="row2"><button class="pick" data-new>＋ Nueva comp</button><button class="pick primary" data-done>Listo</button></div>`;
+        <div class="row2"><button class="pick" data-import>📋 Importar código</button><button class="pick" data-new>＋ Nueva comp</button><button class="pick primary" data-done>Listo</button></div>`;
+    };
+
+    // Importar un código del planificador (MetaTFT → "Copy team code", tactics.tools, el juego…)
+    const importView = () => {
+      body.innerHTML = `<form class="btn-form" onsubmit="return false">
+        <p class="muted">En MetaTFT (o tactics.tools, Mobalytics…) abre una comp y pulsa <b>Copiar código del equipo</b>. Pégalo aquí: Off Deck crea la comp con sus campeones y luego puedes añadir objetos, posiciones y la guía de niveles.</p>
+        <label>Código<textarea name="code" rows="2" placeholder="011138562C0E42392D4F00TFTSet16"></textarea></label>
+        <div class="row2"><button type="button" class="pick" data-pastepc>Pegar desde el PC</button><button type="button" class="pick" data-cancel>Cancelar</button><button type="button" class="pick primary" data-doimport>Importar</button></div>
+        <p class="muted tc-imsg"></p></form>`;
     };
 
     body.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b || !body.querySelector('.ev-list')) return;
       const d = b.dataset;
       if (d.new != null) edit(null);
+      else if (d.import != null) importView();
       else if (d.done != null) done();
       else if (d.edit != null) edit(+d.edit);
       else if (d.dup != null) { const c = JSON.parse(JSON.stringify(comps[+d.dup])); c.id = uid(); c.name += ' (copia)'; comps.splice(+d.dup + 1, 0, c); saveAll(); list(); }
@@ -176,6 +243,24 @@
       }
     });
 
+    body.addEventListener('click', async e => {
+      const b = e.target.closest('button'); if (!b || body.querySelector('.ev-list') || body.querySelector('.tc-form')) return;
+      const msg = body.querySelector('.tc-imsg'), ta = body.querySelector('[name=code]');
+      if (b.dataset.cancel != null) return list();
+      if (b.dataset.pastepc != null) { try { const r = await ctx.api('/api/clipboard'); ta.value = (r.text || '').trim(); } catch (err) { msg.textContent = err.message; } return; }
+      if (b.dataset.doimport != null) {
+        msg.textContent = 'Leyendo el código…';
+        try {
+          const r = await ctx.api('/api/tft/import', { method: 'POST', body: JSON.stringify({ code: ta.value }) });
+          const unknown = r.units.filter(u => !u.known);
+          const c = { id: uid(), name: '', tier: '', plan: '', notes: '', levels: [], units: r.units.filter(u => u.known).map(u => ({ id: u.id, items: [] })) };
+          if (!c.units.length) { msg.textContent = `Son campeones de ${r.set}, pero tienes cargado ${tftData.setName}. Cambia el set arriba y vuelve a intentarlo.`; return; }
+          if (unknown.length) ctx.toast(`${unknown.length} campeones no están en ${tftData.setName}: ${unknown.map(u => u.name).join(', ')}`);
+          edit(null, c);
+        } catch (err) { msg.textContent = '⚠ ' + err.message; }
+      }
+    });
+
     body.addEventListener('change', async e => {
       if (!e.target.matches('[data-setpick]')) return;
       const v = e.target.value;
@@ -186,8 +271,9 @@
       } catch (err) { ctx.toast(err.message); }
     });
 
-    const edit = idx => {
-      const c = idx == null ? { id: uid(), name: '', tier: '', plan: '', notes: '', units: [] } : JSON.parse(JSON.stringify(comps[idx]));
+    const edit = (idx, seed) => {
+      const c = seed || (idx == null ? { id: uid(), name: '', tier: '', plan: '', notes: '', levels: [], units: [] } : JSON.parse(JSON.stringify(comps[idx])));
+      c.levels = c.levels || [];
       let sel = -1, costFilter = 0, query = '', itemTab = 'full';
       const render = () => {
         const champs = tftData.champions.filter(ch => (!costFilter || ch.cost === costFilter) &&
@@ -219,7 +305,12 @@
               <div class="seg">${[0, 1, 2, 3, 4, 5].map(n => `<button type="button" data-cost="${n}" class="${costFilter === n ? 'on' : ''}">${n || 'Todos'}</button>`).join('')}</div></div>
             <div class="tc-grid champs">${champs.map(ch => `<button type="button" data-champ="${esc(ch.id)}" class="cost${ch.cost}${inComp.has(ch.id) ? ' in' : ''}" title="${esc(ch.name)} · ${esc(ch.traits.join(', '))}">
               <img src="${esc(ch.icon)}" alt="" loading="lazy"><span>${esc(ch.name)}</span></button>`).join('')}</div></div>
+          <div class="lbl">Cuándo subir de nivel
+            <div class="tc-lvl-edit"><select data-lvlpreset><option value="">Elegir guía…</option>${Object.entries(LEVEL_PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('')}<option value="none">Sin guía</option></select>
+              ${c.levels.map((l, i) => `<div class="tc-lvl-row" data-li="${i}"><span>Nivel <input name="lvl" type="number" min="3" max="10" value="${esc(l.lvl)}"></span><span>en <input name="stage" value="${esc(l.stage)}" maxlength="5" placeholder="3-2"></span><input name="note" value="${esc(l.note || '')}" maxlength="24" placeholder="Nota (rolldown…)"><button type="button" data-lvldel="${i}" aria-label="Quitar">✕</button></div>`).join('')}
+              <button type="button" class="linkish" data-lvladd>＋ Añadir nivel</button></div></div>
           <label>Notas<textarea name="notes" rows="3" placeholder="Cuándo jugarla, rolldown, aumentos que buscar…">${esc(c.notes)}</textarea></label>
+          <button type="button" class="pick" data-export ${c.units.length ? '' : 'disabled'}>📋 Copiar código para el juego (al portapapeles del PC)</button>
           <div class="row2"><button type="button" class="pick" data-cancel>Cancelar</button><button type="button" class="pick primary" data-save>Guardar comp</button></div>
         </form>`;
         const q = body.querySelector('[name=q]');
@@ -228,6 +319,15 @@
       const readFields = () => {
         const f = body.querySelector('form'); if (!f) return;
         c.name = f.elements.name.value.trim(); c.tier = f.elements.tier.value; c.plan = f.elements.plan.value.trim(); c.notes = f.elements.notes.value.trim();
+        c.levels = [...f.querySelectorAll('.tc-lvl-row')].map(r => ({ lvl: Math.max(3, Math.min(10, +r.querySelector('[name=lvl]').value || 0)), stage: r.querySelector('[name=stage]').value.trim(), note: r.querySelector('[name=note]').value.trim() }));
+      };
+      body.onchange = e => {
+        if (!e.target.matches('[data-lvlpreset]')) return;
+        readFields();
+        const p = LEVEL_PRESETS[e.target.value];
+        c.levels = p ? p.steps.map(([lvl, stage, note]) => ({ lvl, stage, note: note || '' })) : e.target.value === 'none' ? [] : c.levels;
+        if (p && !c.plan) c.plan = p.name.replace(/ \(.*\)/, '');
+        render();
       };
       body.oninput = e => {
         if (e.target.name === 'q') { readFields(); query = e.target.value.trim().toLowerCase(); const pos = e.target.selectionStart; render(); const q = body.querySelector('[name=q]'); q.focus(); q.setSelectionRange(pos, pos); }
@@ -250,6 +350,14 @@
         else if (d.carry != null && su) su.carry = !su.carry;
         else if (d.clearpos != null && su) delete su.pos;
         else if (d.remove != null && su) { c.units.splice(sel, 1); sel = -1; }
+        else if (d.lvladd != null) { const last = c.levels[c.levels.length - 1]; c.levels.push({ lvl: last ? Math.min(10, last.lvl + 1) : 4, stage: '', note: '' }); }
+        else if (d.lvldel != null) c.levels.splice(+d.lvldel, 1);
+        else if (d.export != null) {
+          ctx.api('/api/tft/export', { method: 'POST', body: JSON.stringify({ ids: c.units.map(u => u.id) }) })
+            .then(r => ctx.api('/api/clipboard', { method: 'POST', body: JSON.stringify({ text: r.code }) }).then(() => ctx.toast('✔ Código copiado en el PC. En TFT: Planificador → Importar → Ctrl+V')))
+            .catch(err => ctx.toast(err.message));
+          return;
+        }
         else if (d.r != null) {
           const r = +d.r, col = +d.c;
           const other = c.units.find(u => u.pos && u.pos.r === r && u.pos.c === col);

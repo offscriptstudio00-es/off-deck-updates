@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.8.1';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.9.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -40,6 +40,7 @@ const offi = require('./offi');
 const discord = require('./discord');
 const focus = require('./focus');
 const lights = require('./lights');
+const riot = require('./riot');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -153,6 +154,9 @@ offi.load(DATA_DIR);
 discord.load(DATA_DIR);
 focus.load(DATA_DIR);
 lights.load(DATA_DIR);
+riot.load(DATA_DIR);
+riot.on('state', st => broadcast('tftrank', st));
+riot.on('game', g => offi.onTftGame(g));
 focus.on('state', st => broadcast('focus', st));
 focus.on('done', d => offi.onFocus(d));
 discord.on('state', st => broadcast('discord', st));
@@ -406,6 +410,7 @@ route('GET', '/api/stream', (req, res) => {
   w('offi-life', offi.state());
   w('discord', discord.publicState());
   w('focus', focus.state());
+  w('tftrank', riot.state);
   if (sys.state.stats) w('stats', sys.state.stats);
   w('media', sys.state.media);
   if (sys.state.vol) w('vol', sys.state.vol);
@@ -597,6 +602,27 @@ route('POST', '/api/tft/set', async (req, res) => {
   const b = await readBody(req);
   send(res, 200, await tft.get(DATA_DIR, b.auto ? { auto: true, choose: null } : { choose: { key: String(b.key), mutator: String(b.mutator || '') } }));
 });
+// Importar / exportar códigos del planificador de equipos (MetaTFT y similares)
+route('POST', '/api/tft/import', async (req, res) => {
+  const { code } = await readBody(req, 4096);
+  try {
+    const r = await tft.decodeTeam(DATA_DIR, code);
+    const data = await tft.get(DATA_DIR).catch(() => null);
+    const champs = (data && data.champions) || [];
+    const norm = x => String(x || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+    r.units = r.units.map(u => { const c = champs.find(c => c.id === u.id) || champs.find(c => tft.coreId(c.id) === tft.coreId(u.id)) || champs.find(c => norm(c.name) === norm(u.name)); return { id: c ? c.id : u.id, name: c ? c.name : u.name, known: !!c }; });
+    send(res, 200, r);
+  } catch (e) { send(res, 400, { error: e.message }); }
+});
+route('POST', '/api/tft/export', async (req, res) => {
+  const { ids } = await readBody(req, 8192);
+  try {
+    const data = await tft.get(DATA_DIR);
+    const n = +((String(data.setName).match(/Set (\d+)/) || [])[1]) || 0;
+    send(res, 200, { code: await tft.encodeTeam(DATA_DIR, (Array.isArray(ids) ? ids : []).map(String), n) });
+  } catch (e) { send(res, 400, { error: e.message }); }
+});
+route('GET', '/api/tft/rank', (req, res) => send(res, 200, riot.state));
 route('GET', '/api/comps', (req, res) => send(res, 200, readJSON(path.join(DATA_DIR, 'comps.json'), [])));
 route('PUT', '/api/comps', async (req, res, url) => {
   const list = await readBody(req, 2 * 1024 * 1024);

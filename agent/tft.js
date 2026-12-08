@@ -201,4 +201,61 @@ async function get(dataDir, opts = {}) {
   return memo;
 }
 
-module.exports = { get };
+// ---------- códigos del Planificador de equipos (los de MetaTFT, tactics.tools, el propio juego…) ----------
+// Formato: "01" + 10 casillas de 2 cifras hexadecimales (00 = vacía) + "TFTSet16". Cada número es el
+// team_planner_code del campeón, que publica CommunityDragon.
+const PLANNER_URL = 'https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/tftchampions-teamplanner.json';
+let planner = null;
+async function loadPlanner(dataDir, force) {
+  const f = path.join(dataDir, 'tft-teamplanner.json');
+  if (planner && !force) return planner;
+  try { const st = fs.statSync(f); if (!force && Date.now() - st.mtimeMs < 86400e3) return (planner = JSON.parse(fs.readFileSync(f, 'utf8'))); } catch {}
+  try {
+    const r = await fetch(PLANNER_URL, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const text = await r.text(); planner = JSON.parse(text); fs.writeFileSync(f, text);
+  } catch (e) {
+    try { planner = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw new Error('No pude descargar la tabla de códigos de CommunityDragon: ' + e.message); }
+  }
+  return planner;
+}
+const plannerList = (p, setKey) => {
+  if (Array.isArray(p)) return p;
+  if (p[setKey]) return p[setKey];
+  const k = Object.keys(p).find(x => x.toLowerCase() === String(setKey).toLowerCase());
+  return k ? p[k] : null;
+};
+async function decodeTeam(dataDir, code) {
+  const m = String(code || '').trim().match(/^([0-9A-Fa-f]{2})([0-9A-Fa-f]+?)(TFTSet\d+[\w]*)$/);
+  if (!m) throw new Error('Eso no parece un código del planificador de equipos (debe terminar en «TFTSet» y un número)');
+  const [, version, body, setKey] = m;
+  const width = body.length % 3 === 0 && body.length / 3 === 10 && version !== '01' ? 3 : 2;
+  let list = plannerList(await loadPlanner(dataDir), setKey);
+  if (!list) list = plannerList(await loadPlanner(dataDir, true), setKey);
+  if (!list) throw new Error(`Todavía no hay datos de códigos para ${setKey}`);
+  const byCode = new Map(list.map(e => [+e.team_planner_code, e]));
+  const units = [], missing = [];
+  for (let i = 0; i + width <= body.length; i += width) {
+    const n = parseInt(body.slice(i, i + width), 16); if (!n) continue;
+    const e = byCode.get(n); if (e) units.push({ id: e.character_id, name: e.display_name }); else missing.push(n);
+  }
+  if (!units.length) throw new Error('El código no contiene campeones que reconozca');
+  return { set: setKey, units, missing: missing.length };
+}
+async function encodeTeam(dataDir, ids, setNumber) {
+  const p = await loadPlanner(dataDir);
+  const keys = Array.isArray(p) ? [] : Object.keys(p);
+  const setKey = keys.find(k => new RegExp(`^TFTSet${setNumber}$`, 'i').test(k)) || keys.filter(k => /^TFTSet\d+$/i.test(k)).sort((a, b) => +b.slice(6) - +a.slice(6))[0];
+  const list = plannerList(p, setKey) || [];
+  const byId = new Map(list.map(e => [e.character_id, +e.team_planner_code]));
+  const byCore = new Map(list.map(e => [coreId(e.character_id), +e.team_planner_code]));
+  const codes = ids.map(id => byId.get(id) || byCore.get(coreId(id))).filter(Boolean).slice(0, 10);
+  if (!codes.length) throw new Error('Ningún campeón de esta comp está en la tabla de códigos de este set');
+  while (codes.length < 10) codes.push(0);
+  return '01' + codes.map(n => n.toString(16).toUpperCase().padStart(2, '0')).join('') + setKey;
+}
+
+// "TFT19_Elise", "DA_Elise19" → "elise" (los datos de CommunityDragon y los oficiales usan ids distintos)
+function coreId(id) { return String(id || '').replace(/^(TFT\d*_|DA_)/i, '').replace(/\d+$/, '').toLowerCase(); }
+
+module.exports = { get, decodeTeam, encodeTeam, coreId };

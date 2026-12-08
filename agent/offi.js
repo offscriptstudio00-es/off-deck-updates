@@ -155,6 +155,15 @@ offi.onFocus = function (d) {
   if (d.phase === 'focus') { gainXp(10); s.fun = clamp(s.fun + 5); save(); emitState(); react('focus', d.long ? `¡${d.today} min hoy! Toca descanso largo ☕` : `¡Bloque hecho! Llevas ${d.today} min hoy ☕`, 'happy'); }
   else react('focus', '¡A por el siguiente bloque! 💪', 'happy');
 };
+offi.onTftGame = function (g) {
+  if (!s || !g) return;
+  const p = g.placement, lp = g.lpDelta != null ? ` (${g.lpDelta > 0 ? '+' : ''}${g.lpDelta} LP)` : '';
+  if (p === 1) { gainXp(25); s.fun = clamp(s.fun + 20); react('tft', `¡TOP 1! 👑 Eres una máquina${lp}`, 'dance'); }
+  else if (p && p <= 4) { gainXp(10); s.fun = clamp(s.fun + 8); react('tft', `Top ${p}, ¡buen trabajo!${lp}`, 'happy'); }
+  else if (p) { s.fun = clamp(s.fun - 5); react('tft', `${p}º… la próxima sale mejor 💪${lp}`, 'sad'); }
+  else if (g.lpDelta != null) react('tft', g.lpDelta >= 0 ? `+${g.lpDelta} LP 🎉` : `${g.lpDelta} LP… ánimo`, g.lpDelta >= 0 ? 'happy' : 'sad');
+  save(); emitState();
+};
 offi.onNote = function () { if (s && !s.sleeping) react('note', '¡Nota nueva en Posdata! 📝', 'happy'); };
 offi.onPaired = function (name) { if (s) react('paired', `¡Hola, ${String(name).slice(0, 20)}!`, 'dance'); };
 
