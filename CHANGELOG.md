@@ -1,5 +1,9 @@
 # Off Deck — novedades
 
+## 1.9.3
+- **Rango TFT con el cliente nuevo**: el cliente nuevo de TFT no tiene la API local que tenía el de League, así que el rango, los LP y las últimas partidas se consultan ahora en MetaTFT con tu Riot ID. Off Deck intenta sacar el Riot ID y la región del lanzador de Riot; si no lo consigue, el widget te los pide una vez. Se actualiza cada 3 minutos mientras TFT está abierto, y OFFI sigue reaccionando a cada partida nueva.
+- En el diagnóstico ya no aparece "powershell" como programa de Riot.
+
 ## 1.9.2
 - **Rango TFT con el cliente nuevo**: Off Deck ya busca también el cliente propio de TFT (no solo el de League): mira los programas abiertos, la carpeta de cada ejecutable y todas las carpetas de Riot Games en las unidades C:, D:, E: y F:. Si aun así no conecta, el widget tiene un botón **"¿Lo tienes abierto y no sale?"** que enseña lo que ha encontrado.
 - **Códigos del Set 19**: lee el formato nuevo de 3 cifras. Riot aún no ha publicado la tabla de códigos del Set 19, así que Off Deck intenta leerla del cliente de TFT abierto. Si no puede, te pregunta una sola vez qué campeón es cada código nuevo y lo recuerda, de modo que los siguientes códigos se importan solos. Cuando CommunityDragon publique la tabla oficial, se usará automáticamente.

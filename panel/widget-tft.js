@@ -169,14 +169,41 @@
   const QUEUES = [['RANKED_TFT', 'Clasificatoria'], ['RANKED_TFT_DOUBLE_UP', 'Doble'], ['RANKED_TFT_TURBO', 'Hiperrápida']];
   window.WIDGETS.tftrank = {
     name: 'Rango TFT', desc: 'Tu liga, LP y últimas partidas (con el cliente abierto)', size: [3, 3], min: [2, 2],
-    fields: [{ key: 'queue', label: 'Cola', type: 'select', options: QUEUES }],
+    settings(body, cfg, ctx, close) {
+      body.classList.add('form');
+      const REG = [['euw1', 'Europa Oeste (EUW)'], ['eun1', 'Europa Nórdica y Este'], ['na1', 'Norteamérica'], ['la1', 'Latinoamérica Norte'], ['la2', 'Latinoamérica Sur'], ['br1', 'Brasil'], ['tr1', 'Turquía'], ['ru', 'Rusia'], ['me1', 'Oriente Medio'], ['oc1', 'Oceanía'], ['jp1', 'Japón'], ['kr', 'Corea'], ['sg2', 'Sudeste asiático'], ['tw2', 'Taiwán'], ['vn2', 'Vietnam']];
+      ctx.api('/api/tft/rank').then(d => {
+        const a = d.accountCfg || {};
+        body.innerHTML = `<form class="btn-form">
+          <label>Cola<select name="queue">${QUEUES.map(([v, t]) => `<option value="${v}" ${(cfg.queue || 'RANKED_TFT') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <p class="muted">Con el cliente nuevo de TFT, el rango se consulta en MetaTFT con tu Riot ID. Off Deck intenta averiguarlo solo; si no lo consigue, escríbelo aquí.</p>
+          <div class="two"><label>Riot ID<input name="riotId" placeholder="Nombre#EUW" value="${a.name ? esc(a.name + '#' + a.tag) : ''}"></label>
+          <label>Región<select name="platform">${REG.map(([v, t]) => `<option value="${v}" ${(a.platform || 'euw1') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+          <p class="muted rk-msg"></p><button class="pick primary">Guardar</button></form>`;
+        const f = body.querySelector('form');
+        f.onsubmit = async e => {
+          e.preventDefault(); cfg.queue = f.queue.value; await ctx.save();
+          const id = f.riotId.value.trim();
+          if (id && (!a.name || id !== a.name + '#' + a.tag || f.platform.value !== a.platform)) {
+            try { await ctx.api('/api/tft/account', { method: 'POST', body: JSON.stringify({ riotId: id, platform: f.platform.value }) }); }
+            catch (err) { body.querySelector('.rk-msg').textContent = '⚠ ' + err.message; return; }
+          }
+          close();
+        };
+      }).catch(err => { body.textContent = err.message; });
+    },
     create(el, cfg, ctx) {
       el.classList.add('rk');
       const off = ctx.on('tftrank', r => {
         const q = (r.queues || {})[cfg.queue || 'RANKED_TFT'];
         const hist = (r.history || []).filter(g => !cfg.queue || cfg.queue === 'RANKED_TFT' ? !g.queue || /RANKED_TFT$|^$/.test(g.queue) || g.placement : g.queue === cfg.queue).slice(0, 8);
         if (!q || !q.tier) {
-          el.innerHTML = `<div class="rk-empty">${emblem('')}<b>${r.connected ? 'Sin clasificar' : 'Abre TFT'}</b><small>${r.connected ? 'Juega tus partidas de colocación' : 'Se lee del cliente de Riot de este PC'}</small>${r.connected ? '' : '<button class="linkish rk-why">¿Lo tienes abierto y no sale?</button>'}</div>`;
+          if (r.needAccount) {
+            el.innerHTML = `<div class="rk-empty">${emblem('')}<b>¿Cuál es tu Riot ID?</b><small>Para leer tu rango en MetaTFT</small><button class="pick primary rk-acc">Ponerlo</button></div>`;
+            el.querySelector('.rk-acc').onclick = () => ctx.openSettings();
+            return;
+          }
+          el.innerHTML = `<div class="rk-empty">${emblem('')}<b>${r.connected || r.source ? 'Sin clasificar' : 'Abre TFT'}</b><small>${r.error ? esc(r.error) : r.connected || r.source ? 'Juega tus partidas de colocación' : 'Se lee del cliente de Riot de este PC'}</small><button class="linkish rk-why">¿Lo tienes abierto y no sale?</button></div>`;
           const why = el.querySelector('.rk-why');
           if (why) why.onclick = async () => {
             try {
@@ -187,6 +214,7 @@
                   <p><b>Programas de Riot abiertos:</b> ${esc((g.processes || []).join(', ') || 'ninguno')}</p>
                   <p><b>Archivos lockfile:</b> ${esc((g.lockfiles || []).join(' · ') || 'ninguno')}</p>
                   <p><b>Intentos:</b> ${esc((g.tried || []).join(' · ') || 'ninguno')}</p>
+                  <p><b>MetaTFT:</b> ${esc(g.meta || 'sin consultar')}${d.account ? ' · ' + esc(d.account) : ''}${g.metaKeys ? ' · ' + esc(g.metaKeys.join(', ')) : ''}</p>
                   <p class="muted">Última búsqueda: ${g.at ? new Date(g.at).toLocaleTimeString('es-ES') : 'todavía no'}</p>`;
               });
             } catch (err) { ctx.toast(err.message); }
@@ -200,7 +228,7 @@
             <div class="rk-info"><b>${esc(q.tierEs || q.tier)} ${esc(q.division || '')}</b>
               <span>${q.lp != null ? `${q.lp} ${q.rated ? 'puntos' : 'LP'}` : ''}${last && last.lpDelta != null && Date.now() - last.at < 3 * 3600e3 ? ` <em class="${last.lpDelta >= 0 ? 'up' : 'down'}">${last.lpDelta >= 0 ? '+' : ''}${last.lpDelta}</em>` : ''}</span>
               ${q.rated ? '' : `<i class="rk-bar"><u style="width:${lp}%"></u></i>`}
-              <small>${q.wins ? `${q.wins} top 4` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}${r.inGame ? ' · <b class="rk-live">EN PARTIDA</b>' : ''}</small></div></div>
+              <small>${q.wins + q.losses ? `${q.wins + q.losses} partidas` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}${r.inGame ? ' · <b class="rk-live">EN PARTIDA</b>' : ''}${r.source ? ` · vía ${esc(r.source)}` : ''}</small></div></div>
           ${hist.length ? `<div class="rk-hist">${hist.map(g => `<span class="p${g.placement || 0}" title="${g.placement ? g.placement + 'º' : '?'}${g.lpDelta != null ? ' · ' + (g.lpDelta > 0 ? '+' : '') + g.lpDelta + ' LP' : ''}">${g.placement || '·'}</span>`).join('')}</div>` : ''}`;
       });
       return { destroy: off };
