@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.12.2';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.13.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
