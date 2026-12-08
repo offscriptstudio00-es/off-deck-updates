@@ -474,14 +474,14 @@
     ctx.api('/api/ox/' + app).then(st => {
       body.innerHTML = `<form class="btn-form">
         ${st.connected ? `<p>✔ Conectado a ${label}${st.email ? ' como <b>' + esc(st.email) + '</b>' : ''}.</p><button type="button" class="pick" data-out>Cerrar sesión</button>`
-          : `<p class="muted">Entra con tu cuenta de ${label} (la misma de la app). Hazlo <b>desde el PC</b>: Off Deck guarda solo la sesión, nunca la contraseña.</p>
+          : `<p class="muted">Entra con tu cuenta de ${label} (la misma de la app). Off Deck guarda solo la sesión, nunca la contraseña.</p>
           <label>Email<input name="email" type="email" autocomplete="username"></label>
           <label>Contraseña<input name="password" type="password" autocomplete="current-password"></label>
           <button type="button" class="pick primary" data-in>Entrar</button>`}
         ${extra || ''}<p class="muted ox-msg"></p><button class="pick">Guardar</button></form>`;
       const f = body.querySelector('form'), msg = body.querySelector('.ox-msg');
       const i = f.querySelector('[data-in]');
-      if (i) i.onclick = async () => { msg.textContent = 'Entrando…'; try { await post(ctx, `/api/ox/${app}/login`, { email: f.email.value, password: f.password.value }); oxLogin(app, label, body, cfg, ctx, close, extra); } catch (err) { msg.textContent = '⚠ ' + (/PC/.test(err.message) ? 'Esto se hace desde el PC: la contraseña no viaja por la red.' : err.message); } };
+      if (i) i.onclick = async () => { msg.textContent = 'Entrando…'; try { await post(ctx, `/api/ox/${app}/login`, { email: f.email.value, password: f.password.value }); oxLogin(app, label, body, cfg, ctx, close, extra); } catch (err) { msg.textContent = '⚠ ' + err.message; } };
       const o = f.querySelector('[data-out]');
       if (o) o.onclick = async () => { await post(ctx, `/api/ox/${app}/logout`).catch(() => {}); oxLogin(app, label, body, cfg, ctx, close, extra); };
       f.onsubmit = async e => { e.preventDefault(); f.querySelectorAll('[data-cfg]').forEach(x => { cfg[x.name] = x.type === 'checkbox' ? x.checked : x.value; }); await ctx.save(); close(); };
@@ -494,7 +494,7 @@
     create(el, cfg, ctx) {
       el.classList.add('pri');
       const off = ctx.on('prior', st => {
-        if (!st || !st.connected) { el.innerHTML = '<div class="empty"><span class="w-ico">🎯</span><button class="pick primary">Conectar Prior</button><small class="muted">Desde el PC</small></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
+        if (!st || !st.connected) { el.innerHTML = '<div class="empty"><span class="w-ico">🎯</span><button class="pick primary">Conectar Prior</button></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
         if (st.error && !st.picks) { el.innerHTML = `<p class="hint">⚠ ${esc(st.error)}</p>`; return; }
         el.innerHTML = `<div class="pri-head"><b>Ahora</b><span>${st.pending} pendientes · ${st.doing} en marcha · ✓ ${st.doneToday} hoy</span></div>
           <div class="pri-list">${(st.picks || []).slice(0, cfg.count ? +cfg.count : 3).map((c, i) => `<div class="pri-card${i === 0 ? ' first' : ''}" data-id="${esc(c.id)}">
@@ -525,7 +525,7 @@
       const ago = t => { if (!t) return ''; const m = Math.round((Date.now() - Date.parse(t)) / 60000); return m < 1 ? 'ahora' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }); };
       const off = ctx.on('hoi', d => {
         st = d;
-        if (!d || !d.connected) { el.innerHTML = '<div class="empty"><span class="w-ico">💬</span><button class="pick primary">Conectar Hoi</button><small class="muted">Desde el PC</small></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
+        if (!d || !d.connected) { el.innerHTML = '<div class="empty"><span class="w-ico">💬</span><button class="pick primary">Conectar Hoi</button></div>'; el.querySelector('button').onclick = () => ctx.openSettings(); return; }
         if (d.error && !d.chats) { el.innerHTML = `<p class="hint">⚠ ${esc(d.error)}</p>`; return; }
         el.innerHTML = `<div class="hoi-head"><b>Hoi</b>${d.unread ? `<span class="hoi-badge">${d.unread}</span>` : '<span class="muted">Todo leído</span>'}</div>
           <div class="hoi-list">${(d.chats || []).map(c => `<button class="hoi-chat${c.unread ? ' unread' : ''}" data-id="${esc(c.id)}">

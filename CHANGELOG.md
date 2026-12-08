@@ -1,5 +1,9 @@
 # Off Deck — novedades
 
+## 1.11.1
+- **Prior y Hoi**: ya se puede entrar también desde la tablet (antes solo desde el PC, y desde la tablet no se veía claro por qué fallaba). Si el email o la contraseña no son correctos, se muestra el motivo.
+- **Rango TFT**: Off Deck entiende el rango tal como lo devuelve MetaTFT (texto tipo «GOLD II 45 LP»). El diagnóstico muestra una muestra de la respuesta para poder ajustarlo si hiciera falta.
+
 ## 1.11.0
 - **Prior en el panel**: el widget enseña lo que toca hacer ahora, igual que la pantalla «Ahora» de la app, con el motivo («Vence hoy», «Ya la tienes empezada», «Rápida y con mucho impacto…») y el proyecto. Desde la tablet puedes empezar una tarea, marcarla como hecha o apuntar algo nuevo, que va a la bandeja de Prior. Arriba se ven los pendientes, los que están en marcha y los hechos hoy.
 - **Hoi en el panel**: tus chats ordenados por los que tienen mensajes sin leer, con el número de no leídos, el último mensaje y hace cuánto llegó. Al tocar un chat puedes responder, mandar un zumbido 📳 o marcarlo como leído. Hay una opción para ocultar el texto de los mensajes, y OFFI avisa cuando alguien te escribe.

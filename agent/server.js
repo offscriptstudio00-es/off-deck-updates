@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.11.0';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.11.1';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -565,9 +565,10 @@ route('POST', '/api/lights', async (req, res) => {
 route('GET', /^\/api\/ox\/(prior|hoi)$/, (req, res, url, m) => send(res, 200, ox.state[m[1]]));
 route('POST', /^\/api\/ox\/(prior|hoi)\/login$/, async (req, res, url, m) => {
   const b = await readBody(req, 2048);
-  try { send(res, 200, await ox.login(m[1], b.email, b.password)); } catch (e) { send(res, 400, { error: e.message }); }
-}, { localOnly: true });   // la contraseña solo se escribe en el propio PC
-route('POST', /^\/api\/ox\/(prior|hoi)\/logout$/, (req, res, url, m) => { ox.logout(m[1]); send(res, 200, { ok: true }); }, { localOnly: true });
+  try { send(res, 200, await ox.login(m[1], b.email, b.password)); }
+  catch (e) { console.error(`  ${m[1]}: no se pudo entrar (${e.message})`); send(res, 400, { error: e.message }); }
+});   // desde el PC o desde un dispositivo emparejado; la contraseña no se guarda
+route('POST', /^\/api\/ox\/(prior|hoi)\/logout$/, (req, res, url, m) => { ox.logout(m[1]); send(res, 200, { ok: true }); });
 route('POST', /^\/api\/ox\/(prior|hoi)$/, async (req, res, url, m) => {
   const b = await readBody(req, 8192);
   try { send(res, 200, m[1] === 'prior' ? await ox.priorAct(b) : await ox.hoiAct(b)); } catch (e) { send(res, 400, { error: e.message }); }

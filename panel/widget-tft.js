@@ -215,6 +215,8 @@
                   <p><b>Archivos lockfile:</b> ${esc((g.lockfiles || []).join(' · ') || 'ninguno')}</p>
                   <p><b>Intentos:</b> ${esc((g.tried || []).join(' · ') || 'ninguno')}</p>
                   <p><b>MetaTFT:</b> ${esc(g.meta || 'sin consultar')}${d.account ? ' · ' + esc(d.account) : ''}${g.metaKeys ? ' · ' + esc(g.metaKeys.join(', ')) : ''}</p>
+                  ${g.metaRanked ? `<p style="font-size:11px;word-break:break-all"><b>ranked:</b> ${esc(g.metaRanked)}</p>` : ''}
+                  ${g.metaMatch ? `<p style="font-size:11px;word-break:break-all"><b>partida:</b> ${esc(g.metaMatch)}</p>` : ''}
                   <p class="muted">Última búsqueda: ${g.at ? new Date(g.at).toLocaleTimeString('es-ES') : 'todavía no'}</p>`;
               });
             } catch (err) { ctx.toast(err.message); }
@@ -228,7 +230,7 @@
             <div class="rk-info"><b>${esc(q.tierEs || q.tier)} ${esc(q.division || '')}</b>
               <span>${q.lp != null ? `${q.lp} ${q.rated ? 'puntos' : 'LP'}` : ''}${last && last.lpDelta != null && Date.now() - last.at < 3 * 3600e3 ? ` <em class="${last.lpDelta >= 0 ? 'up' : 'down'}">${last.lpDelta >= 0 ? '+' : ''}${last.lpDelta}</em>` : ''}</span>
               ${q.rated ? '' : `<i class="rk-bar"><u style="width:${lp}%"></u></i>`}
-              <small>${q.wins + q.losses ? `${q.wins + q.losses} partidas` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}${r.inGame ? ' · <b class="rk-live">EN PARTIDA</b>' : ''}${r.source ? ` · vía ${esc(r.source)}` : ''}</small></div></div>
+              <small>${(q.games || q.wins + q.losses) ? `${q.games || q.wins + q.losses} partidas` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}${r.inGame ? ' · <b class="rk-live">EN PARTIDA</b>' : ''}${r.source ? ` · vía ${esc(r.source)}` : ''}</small></div></div>
           ${hist.length ? `<div class="rk-hist">${hist.map(g => `<span class="p${g.placement || 0}" title="${g.placement ? g.placement + 'º' : '?'}${g.lpDelta != null ? ' · ' + (g.lpDelta > 0 ? '+' : '') + g.lpDelta + ' LP' : ''}">${g.placement || '·'}</span>`).join('')}</div>` : ''}`;
       });
       return { destroy: off };
