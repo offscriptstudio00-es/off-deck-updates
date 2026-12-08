@@ -1,6 +1,6 @@
 {
   "name": "off-deck-desktop",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Off Deck Desktop — multi-display dashboard manager",
   "main": "desktop/main.js",
   "author": "Off Deck",

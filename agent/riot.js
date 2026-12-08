@@ -181,6 +181,20 @@ function deepFind(o, test, out = [], depth = 0) {
 function parseMeta(d) {
   const ranks = deepFind(d, x => typeof x.tier === 'string' && ('rank' in x || 'division' in x || 'lp' in x || 'leaguePoints' in x || 'league_points' in x));
   const queues = {};
+  // MetaTFT también da el rango como texto: "GOLD II 45 LP" (rating_text) en ranked / ranked_doubleup
+  const TXT = /(IRON|BRONZE|SILVER|GOLD|PLATINUM|EMERALD|DIAMOND|MASTER|GRANDMASTER|CHALLENGER)\s*(IV|III|II|I)?\s*(\d+)?\s*LP?/i;
+  for (const [key, src] of [['RANKED_TFT', d && d.ranked], ['RANKED_TFT_DOUBLE_UP', d && d.ranked_doubleup]]) {
+    if (!src || typeof src !== 'object') continue;
+    const strs = [];
+    (function walk(o, depth) { if (!o || depth > 4) return; if (typeof o === 'string') strs.push(o); else if (typeof o === 'object') for (const v of Object.values(o)) walk(v, depth + 1); })(src, 0);
+    const hit = strs.map(x => x.match(TXT)).find(Boolean);
+    if (hit) {
+      const tier = hit[1].toUpperCase();
+      const n = v => (typeof v === 'number' ? v : null);
+      queues[key] = { tier, tierEs: TIER_ES[tier] || tier, division: (hit[2] || '').toUpperCase(), lp: hit[3] != null ? +hit[3] : null,
+        wins: n(src.num_wins) || n(src.wins) || 0, losses: n(src.num_losses) || n(src.losses) || 0, games: n(src.num_games) || n(src.games) || null, rated: false };
+    }
+  }
   for (const r of ranks) {
     const qt = String(r.queue || r.queueType || r.queue_type || r.queue_id || 'RANKED_TFT');
     const key = /double/i.test(qt) || qt === '1160' ? 'RANKED_TFT_DOUBLE_UP' : /turbo|hyper/i.test(qt) ? 'RANKED_TFT_TURBO' : 'RANKED_TFT';
@@ -190,7 +204,7 @@ function parseMeta(d) {
       wins: +(r.wins || 0), losses: +(r.losses || 0), rated: key === 'RANKED_TFT_TURBO' };
   }
   const matches = deepFind(d, x => Number.isInteger(+x.placement) && +x.placement >= 1 && +x.placement <= 8)
-    .map(m => ({ id: String(m.match_id || m.matchId || m.riot_match_id || m.id || ''), at: Date.parse(m.match_timestamp || m.timestamp || m.game_datetime || m.created_at || '') || +m.game_datetime || 0,
+    .map(m => ({ id: String(m.match_id || m.matchId || m.riot_match_id || m.match_id_ext || m.id || ''), at: (typeof m.match_timestamp === 'number' ? m.match_timestamp : Date.parse(m.match_timestamp || m.timestamp || m.game_datetime || m.created_at || '')) || +m.game_datetime || 0,
       placement: +m.placement, lpDelta: m.lp_diff != null ? +m.lp_diff : m.lp_change != null ? +m.lp_change : m.lpChange != null ? +m.lpChange : null, queue: String(m.queue_id || m.queueId || '') }))
     .filter((m, i, arr) => !m.id || arr.findIndex(x => x.id === m.id) === i)      // una vez por partida (no las de los rivales)
     .sort((a, b) => b.at - a.at);
@@ -212,6 +226,9 @@ async function metatftTick() {
     if (!r.ok) throw new Error(r.status === 404 ? 'MetaTFT no encuentra tu perfil (revisa el Riot ID y la región)' : 'MetaTFT respondió ' + r.status);
     const d = await r.json();
     riot.debug.metaKeys = Object.keys(d || {}).slice(0, 12);
+    // Muestra corta (sin datos sensibles) de cómo viene el rango, para el diagnóstico
+    try { riot.debug.metaRanked = JSON.stringify(d.ranked).slice(0, 400); riot.debug.metaMatch = JSON.stringify((d.matches || [])[0] || null).slice(0, 400); } catch {}
+    try { fs.writeFileSync(path.join(path.dirname(file), 'tft-metatft-ultimo.json'), JSON.stringify(d, null, 1)); } catch {}
     const { queues, matches } = parseMeta(d);
     if (Object.keys(queues).length) riot.state.queues = queues;
     // Partidas nuevas desde la última vez → reacción de OFFI
