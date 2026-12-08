@@ -1,5 +1,12 @@
 # Off Deck — novedades
 
+## 1.9.0
+- **Importar comps de MetaTFT**: en *Mis comps* → **📋 Importar código**, pega el código del equipo (MetaTFT, tactics.tools, Mobalytics o el propio juego) y Off Deck crea la comp con sus campeones. El botón *Pegar desde el PC* lo coge directamente del portapapeles del ordenador.
+- **Exportar al juego**: desde cualquier comp, **Copiar código para el juego** deja el código en el portapapeles del PC, listo para pegarlo en el planificador de TFT.
+- **Guía de cuándo subir de nivel**: cada comp puede llevar su plan (Fast 8, Fast 9, reroll de nivel 5, 6 o 7, o uno propio) con la ronda de cada nivel y notas como "Rolldown". Se muestra en el widget y, durante la partida, se marca el siguiente paso.
+- **Nuevo widget "Rango TFT"**: emblema de tu liga, LP con barra de progreso, LP ganados o perdidos en la última partida, top 4, posición media y tus últimas 8 posiciones en colores. Puedes elegir cola: clasificatoria, Doble o Hiperrápida. Se lee del cliente de Riot abierto en el PC, sin claves ni cuentas.
+- **OFFI reacciona a tus partidas**: celebra los top 1, te anima si quedas abajo y gana experiencia con los top 4.
+
 ## 1.8.1
 - **Discord sin configurar nada**: el widget funciona nada más ponerlo. *Micro* silencia el micrófono del PC y *Sonido* silencia el audio de Discord, y los dos muestran su estado real. Los atajos de teclado y la API oficial quedan como opciones en los ajustes del widget.
 - Las macros con pasos de Discord usan el modo que tengas elegido en el widget.

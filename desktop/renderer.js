@@ -59,7 +59,7 @@ const widgetGroups = [
     ['Botones personalizados','Apps, webs, atajos y macros de varios pasos'],['Luces','Bombillas inteligentes con Home Assistant'],['Captura de pantalla','Captura el escritorio del PC y la muestra en el dashboard'],['Escritorios virtuales','Cambia, crea y cierra escritorios de Windows']
   ]},
   { id:'information', name:'Información', icon:'◉', desc:'Información útil a simple vista', items:[
-    ['Tiempo','Previsión actual y próximos días'],['Claude','Estado del servicio y uso de Claude Code'],['YouTube','Consulta las estadísticas del canal']
+    ['Tiempo','Previsión actual y próximos días'],['Mis comps (TFT)','Comps importadas de MetaTFT con guía de niveles'],['Rango TFT','Liga, LP y últimas partidas'],['Claude','Estado del servicio y uso de Claude Code'],['YouTube','Consulta las estadísticas del canal']
   ]},
   { id:'personal', name:'Personalización', icon:'♡', desc:'Contenido visual y mensajes', items:[
     ['Fotos','Marco de fotos de una carpeta del PC'],['Texto','Frases, saludos y recordatorios']
