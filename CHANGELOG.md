@@ -1,5 +1,8 @@
 # Off Deck — novedades
 
+## 1.12.2
+- **Widgets encima de las máscaras**: en una página con máscara ya puedes añadir widgets (botones, música, Discord…). Se colocan encima del diseño con fondo de cristal translúcido y se mueven y redimensionan igual que siempre.
+
 ## 1.12.1
 - **Temperatura de la gráfica**: Off Deck reconoce mejor qué sensor es de la gráfica y cuál del procesador (gráficas AMD Radeon, Intel Arc o integradas). Antes, con algunos iconos de LibreHardwareMonitor, la gráfica se confundía con la CPU y salía «–».
 - Si falta algún valor, el widget de Temperaturas tiene un botón **«¿Por qué sale «–»?»** con la lista de sensores que ve Off Deck.
