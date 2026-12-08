@@ -1176,3 +1176,4 @@ body.editing .mask-gear { display: block; }
 @container (min-aspect-ratio: 3) { .mask-orbita { grid-template-rows: 1fr; } .ob-chips { display: none; } .ob-dial { height: min(52cqh, 18cqw); } .ob-time .hm { font-size: clamp(28px, 30cqh, 150px); } }
 .nn-r svg, .ob-dial svg, .rx-orb svg { overflow: visible; }
 .nn-r { height: min(92%, 15cqw); }
+.tg-list { font-size: 13px; line-height: 1.6; padding-left: 18px; } .tg-why { font-size: 11px; align-self: center; }

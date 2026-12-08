@@ -280,15 +280,24 @@ sys.latest = function (key, makeCmd) {
 sys.state.temps = { cpu: null, gpu: null, source: '', max: { cpu: null, gpu: null } };
 function parseLhm(root) {
   let cpu = null, gpu = null, cpuCores = [];
+  const seen = [];
   const ex = { cpuMhz: [], gpuMhz: null, gpuLoad: null, vram: null, fan: null, cpuW: null, gpuW: null };
   (function walk(n, hw) {
     const img = String(n.ImageURL || '').toLowerCase(), text = String(n.Text || '');
-    if (/cpu|intel\.png|amd\.png/.test(img) && n.Children && n.Children.length) hw = 'cpu';
-    else if (/nvidia|ati|gpu/.test(img) && n.Children && n.Children.length) hw = 'gpu';
+    // Qué componente es: por su identificador (/gpu-amd/0, /amdcpu/0…), por el nombre o, en último caso, por el icono
+    if (n.Children && n.Children.length) {
+      const hid = String(n.HardwareId || n.Id || '').toLowerCase();
+      if (/^\/gpu/.test(hid) || /geforce|radeon|nvidia|\barc\b|rtx|gtx|iris|uhd graphics|graphics/i.test(text) || /nvidia|ati\.png|gpu/.test(img)) hw = 'gpu';
+      else if (/^\/(amdcpu|intelcpu|cpu)/.test(hid) || /ryzen|threadripper|core\(tm\)|intel core|core i\d|processor|xeon|athlon|pentium|celeron/i.test(text) || /cpu\.png/.test(img)) hw = 'cpu';
+      else if (/intel\.png|amd\.png/.test(img) && !hw) hw = 'cpu';
+    }
+    const sidHw = String(n.SensorId || '');
+    if (/^\/gpu/.test(sidHw)) hw = 'gpu'; else if (/^\/(amdcpu|intelcpu)/.test(sidHw)) hw = 'cpu';
     const isTemp = /\/temperature\//.test(n.SensorId || '') || (/°C/.test(String(n.Value || '')) && !(n.Children && n.Children.length));
     if (isTemp) {
       const v = parseFloat(String(n.Value).replace(',', '.'));
       if (Number.isFinite(v) && v > 0 && v < 130) {
+        if (seen.length < 30) seen.push(`${hw || '?'}: ${text} ${Math.round(v)}°`);
         if (hw === 'cpu') { if (/package|tctl/i.test(text)) cpu = v; else if (/core|ccd|tdie/i.test(text)) cpuCores.push(v); }
         if (hw === 'gpu' && (gpu == null || /core|gpu$/i.test(text))) { if (/hot ?spot|memory/i.test(text) && gpu != null) {} else gpu = v; }
       }
@@ -306,7 +315,7 @@ function parseLhm(root) {
   if (cpu == null && cpuCores.length) cpu = Math.max(...cpuCores);
   const extra = { ...ex, cpuMhz: ex.cpuMhz.length ? Math.round(ex.cpuMhz.reduce((a, b) => a + b, 0) / ex.cpuMhz.length) : null };
   for (const k of Object.keys(extra)) if (typeof extra[k] === 'number') extra[k] = Math.round(extra[k]);
-  return { cpu, gpu, extra };
+  return { cpu, gpu, extra, sensors: seen };
 }
 async function readTemps() {
   let t = { cpu: null, gpu: null, source: '' };
