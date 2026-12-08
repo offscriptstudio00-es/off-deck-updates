@@ -330,8 +330,14 @@
         const show = [];
         if (cfg.only !== 'gpu') show.push(gauge('CPU', t.cpu, t.max && t.max.cpu));
         if (cfg.only !== 'cpu') show.push(gauge('Gráfica', t.gpu, t.max && t.max.gpu));
-        const missingCpu = cfg.only !== 'gpu' && t.cpu == null;
-        el.innerHTML = `<div class="tg-row">${show.join('')}</div>${missingCpu ? '<p class="tg-hint">Para la CPU abre <b>LibreHardwareMonitor</b> → Options → <b>Remote Web Server</b> → Run.</p>' : ''}`;
+        const missingCpu = cfg.only !== 'gpu' && t.cpu == null, missingGpu = cfg.only !== 'cpu' && t.gpu == null;
+        el.innerHTML = `<div class="tg-row">${show.join('')}</div>${missingCpu && !t.source ? '<p class="tg-hint">Para la CPU abre <b>LibreHardwareMonitor</b> → Options → <b>Remote Web Server</b> → Run.</p>' : (missingCpu || missingGpu) ? '<button class="linkish tg-why">¿Por qué sale «–»?</button>' : ''}`;
+        const why = el.querySelector('.tg-why');
+        if (why) why.onclick = () => ctx.sheet('Sensores de temperatura', b => {
+          b.classList.add('form');
+          b.innerHTML = `<p class="muted">Off Deck lee: <b>${esc(t.source || 'nada')}</b>. Estos son los sensores de temperatura que ve (componente: nombre). Si tu gráfica no aparece, LibreHardwareMonitor no la detecta; si aparece con «?», mándale a Claude una captura de esta lista.</p>
+            <ul class="tg-list">${(t.sensors || []).map(x => `<li>${esc(x)}</li>`).join('') || '<li>Ninguno</li>'}</ul>`;
+        });
       });
       return { destroy: off };
     },

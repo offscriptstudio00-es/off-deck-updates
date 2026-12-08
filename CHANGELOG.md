@@ -1,5 +1,9 @@
 # Off Deck — novedades
 
+## 1.12.1
+- **Temperatura de la gráfica**: Off Deck reconoce mejor qué sensor es de la gráfica y cuál del procesador (gráficas AMD Radeon, Intel Arc o integradas). Antes, con algunos iconos de LibreHardwareMonitor, la gráfica se confundía con la CPU y salía «–».
+- Si falta algún valor, el widget de Temperaturas tiene un botón **«¿Por qué sale «–»?»** con la lista de sensores que ve Off Deck.
+
 ## 1.12.0
 - **Automatizaciones** (menú → *Automatizar*): reglas del tipo «cuando pase esto, haz aquello» que Off Deck vigila solo.
   - Disparadores: a una hora, al abrir o dejar una app, al empezar o parar la música (Spotify o YouTube), con la temperatura alta, con la CPU muy cargada, al terminar un bloque de Pomodoro, al acabar una partida de TFT (también solo si quedas top 1 o top 4), al llegar una notificación o al encender el PC. Se pueden limitar a ciertos días.
