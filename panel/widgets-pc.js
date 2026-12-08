@@ -1,0 +1,427 @@
+// Off Deck — widgets de control del PC, OBS, Discord y YouTube
+'use strict';
+(() => {
+  const { esc, fmtBytes, fmtNum, editing, slider, isVertical } = window.OD;
+  const W = window.WIDGETS;
+  const post = (ctx, url, body) => ctx.api(url, { method: 'POST', body: JSON.stringify(body || {}) });
+  const ICON_MUTE = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9zm12.6 3 2.9-2.9-1.4-1.4-2.9 2.9-2.9-2.9-1.4 1.4 2.9 2.9-2.9 2.9 1.4 1.4 2.9-2.9 2.9 2.9 1.4-1.4z"/></svg>';
+  const ICON_VOL = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 5V4L8 9zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>';
+
+  // Botón que pide un segundo toque (para cosas que no se deshacen)
+  function confirmTap(btn, text, run) {
+    if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove('armed'); return run(); }
+    btn.dataset.armed = '1'; btn.classList.add('armed');
+    const old = btn.innerHTML; btn.textContent = text;
+    setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.classList.remove('armed'); btn.innerHTML = old; } }, 3000);
+  }
+
+  // ======================= MEZCLADOR POR APP =======================
+  W.mixer = {
+    name: 'Mezclador', desc: 'Volumen de cada app por separado', size: [4, 3], min: [2, 2],
+    fields: [{ key: 'view', label: 'Vista', type: 'select', options: [['', 'Filas (barras horizontales)'], ['cols', 'Columnas (barras verticales, tipo mesa de mezclas)']] }],
+    create(el, cfg, ctx) {
+      const cols = cfg.view === 'cols';
+      el.classList.add('mix');
+      if (cols) el.classList.add('mix-cols');
+      el.innerHTML = '<div class="mix-list"></div><p class="hint mix-empty" hidden>Ninguna app está usando el sonido ahora mismo.</p>';
+      const list = el.querySelector('.mix-list'), rows = new Map();
+      let touched = 0, alive = true;
+      const row = a => {
+        const r = document.createElement('div');
+        r.className = 'mix-row';
+        r.innerHTML = `<div class="mix-top"><span class="mix-name"></span><b class="mix-pct"></b></div>
+          <div class="mix-ctrl"><button class="v-mute" aria-label="Silenciar">${ICON_VOL}</button><div class="slider"></div></div>`;
+        r.querySelector('.mix-name').textContent = a.name;
+        const pct = r.querySelector('.mix-pct');
+        const sl = slider(r.querySelector('.slider'), v => {
+          touched = Date.now(); pct.textContent = Math.round(v * 100) + '%';
+          post(ctx, '/api/mixer', { name: a.name, level: Math.round(v * 100) / 100 }).catch(e => ctx.toast(e.message));
+        }, cols);
+        r.querySelector('.v-mute').onclick = () => {
+          if (editing()) return;
+          touched = Date.now();
+          const m = !r.classList.contains('muted');
+          r.classList.toggle('muted', m); r.querySelector('.v-mute').innerHTML = m ? ICON_MUTE : ICON_VOL;
+          post(ctx, '/api/mixer', { name: a.name, mute: true }).catch(e => ctx.toast(e.message));
+        };
+        return { el: r, sl, pct };
+      };
+      const load = async () => {
+        if (!alive || Date.now() - touched < 2500) return;
+        let apps;
+        try { apps = await ctx.api('/api/mixer'); } catch (e) { list.innerHTML = `<p class="hint">${esc(e.message)}</p>`; rows.clear(); return; }
+        apps.sort((a, b) => (b.active - a.active) || (a.name === 'Sonidos del sistema') - (b.name === 'Sonidos del sistema') || a.name.localeCompare(b.name, 'es'));
+        el.querySelector('.mix-empty').hidden = apps.length > 0;
+        const seen = new Set();
+        apps.forEach(a => {
+          seen.add(a.name);
+          let r = rows.get(a.name);
+          if (!r) { r = row(a); rows.set(a.name, r); }
+          list.appendChild(r.el);                 // también reordena
+          r.sl.set(a.level);
+          r.pct.textContent = a.muted ? 'Mute' : Math.round(a.level * 100) + '%';
+          r.el.classList.toggle('muted', a.muted);
+          r.el.classList.toggle('idle', !a.active);
+          r.el.querySelector('.v-mute').innerHTML = a.muted ? ICON_MUTE : ICON_VOL;
+        });
+        for (const [k, r] of rows) if (!seen.has(k)) { r.el.remove(); rows.delete(k); }
+      };
+      load();
+      const id = setInterval(load, 3000);
+      return { destroy: () => { alive = false; clearInterval(id); } };
+    },
+  };
+
+  // ======================= SALIDA DE AUDIO =======================
+  W.audioout = {
+    name: 'Salida de audio', desc: 'Cambiar entre auriculares, altavoces…', size: [3, 2], min: [2, 1],
+    create(el, cfg, ctx) {
+      el.classList.add('aout');
+      const load = async () => {
+        let devs;
+        try { devs = await ctx.api('/api/outputs'); } catch (e) { el.innerHTML = `<p class="hint">${esc(e.message)}</p>`; return; }
+        if (!devs.length) { el.innerHTML = '<p class="hint">No encuentro dispositivos de sonido.</p>'; return; }
+        el.innerHTML = devs.map(d => {
+          const ico = /auricular|headphone|headset|cascos|airpods|buds/i.test(d.name) ? '🎧' : /hdmi|monitor|tv|display/i.test(d.name) ? '🖥️' : '🔊';
+          return `<button class="aout-dev${d.isDefault ? ' on' : ''}" data-id="${esc(d.id)}"><span>${ico}</span><b>${esc(d.name.replace(/\s*\(.*?\)\s*$/, '') || d.name)}</b><small>${esc((d.name.match(/\((.*)\)\s*$/) || [])[1] || '')}</small></button>`;
+        }).join('');
+      };
+      el.onclick = async e => {
+        const b = e.target.closest('.aout-dev'); if (!b || editing() || b.classList.contains('on')) return;
+        el.querySelectorAll('.aout-dev').forEach(x => x.classList.toggle('on', x === b));
+        try { await post(ctx, '/api/outputs', { id: b.dataset.id }); } catch (err) { ctx.toast(err.message); }
+        setTimeout(load, 600);
+      };
+      load();
+      const id = setInterval(load, 15000);
+      return { destroy: () => clearInterval(id) };
+    },
+  };
+
+  // ======================= BRILLO =======================
+  W.brightness = {
+    name: 'Brillo', desc: 'Brillo del monitor (DDC/CI) o del portátil', size: [4, 1], min: [1, 1],
+    fields: [{ key: 'orient', label: 'Orientación', type: 'select', options: [['', 'Automática (según la forma)'], ['h', 'Horizontal'], ['v', 'Vertical']] }],
+    create(el, cfg, ctx) {
+      el.classList.add('bright');
+      const vert = isVertical(el, cfg.orient);
+      el.innerHTML = `<div class="m-vol big${vert ? ' vert' : ''}"><span class="br-ico">☀️</span><div class="slider"></div><b class="v-pct">–</b></div>`;
+      const pct = el.querySelector('.v-pct');
+      let touched = 0;
+      const sl = slider(el.querySelector('.slider'), v => {
+        touched = Date.now(); pct.textContent = Math.round(v * 100) + '%';
+        post(ctx, '/api/brightness', { level: Math.round(v * 100) }).catch(e => ctx.toast(e.message));
+      }, vert);
+      const load = async () => {
+        if (Date.now() - touched < 4000) return;
+        try {
+          const b = await ctx.api('/api/brightness');
+          if (b.level == null) {
+            el.innerHTML = '<p class="hint">Tu monitor no deja cambiar el brillo desde el PC. Prueba a activar <b>DDC/CI</b> en el menú del propio monitor.</p>';
+            clearInterval(id); return;
+          }
+          sl.set(b.level / 100); pct.textContent = b.level + '%';
+        } catch (e) { pct.textContent = '–'; }
+      };
+      load();
+      const id = setInterval(load, 60000);
+      return { destroy: () => clearInterval(id) };
+    },
+  };
+
+  // ======================= PROCESOS =======================
+  W.processes = {
+    name: 'Procesos', desc: 'Lo que más gasta, y cerrar apps colgadas', size: [4, 3], min: [3, 2],
+    create(el, cfg, ctx) {
+      el.classList.add('procs');
+      let sort = cfg.sort || 'cpu', list = [], hold = 0;
+      el.innerHTML = `<div class="pr-head"><span>Procesos</span><div class="seg"><button data-s="cpu">CPU</button><button data-s="mem">RAM</button></div></div><ul class="pr-list"></ul>`;
+      const ul = el.querySelector('.pr-list');
+      const paint = () => {
+        el.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', b.dataset.s === sort));
+        const top = list.slice().sort((a, b) => sort === 'cpu' ? b.cpu - a.cpu : b.mem - a.mem).slice(0, 12);
+        ul.innerHTML = top.map(p => `<li data-n="${esc(p.name)}"><span class="pr-name">${esc(p.name)}${p.count > 1 ? ` <i>×${p.count}</i>` : ''}</span>
+          <b class="${sort === 'cpu' ? 'on' : ''}">${p.cpu}%</b><b class="${sort === 'mem' ? 'on' : ''}">${fmtBytes(p.mem)}</b><button class="pr-kill" aria-label="Cerrar ${esc(p.name)}">✕</button></li>`).join('')
+          || '<li class="hint">Cargando…</li>';
+      };
+      const load = async () => {
+        if (Date.now() < hold) return;
+        try { list = await ctx.api('/api/procs'); paint(); } catch (e) { ul.innerHTML = `<li class="hint">${esc(e.message)}</li>`; }
+      };
+      el.onclick = e => {
+        if (editing()) return;
+        const s = e.target.closest('[data-s]');
+        if (s) { sort = s.dataset.s; paint(); return; }
+        const k = e.target.closest('.pr-kill'); if (!k) return;
+        const name = k.closest('li').dataset.n;
+        hold = Date.now() + 3500;
+        confirmTap(k, 'Cerrar', async () => {
+          try { await post(ctx, '/api/kill', { name }); ctx.toast(`${name} cerrado`); hold = 0; load(); } catch (err) { ctx.toast(err.message); }
+        });
+      };
+      paint(); load();
+      const id = setInterval(load, 4000);
+      return { destroy: () => clearInterval(id) };
+    },
+  };
+
+  // ======================= CAPTURA =======================
+  W.screenshot = {
+    name: 'Captura de pantalla', desc: 'Captura el PC y la ves en la tablet', size: [3, 2], min: [2, 1],
+    create(el, cfg, ctx) {
+      el.classList.add('shot');
+      el.innerHTML = `<div class="shot-prev" hidden><img alt="Última captura"></div>
+        <div class="shot-btns"><button class="pick primary" data-a="shot">📸 Capturar</button><button class="pick" data-a="snip">✂️ Recorte</button></div>`;
+      const prev = el.querySelector('.shot-prev'), img = prev.querySelector('img');
+      let last = null;
+      el.onclick = async e => {
+        if (editing()) return;
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (a === 'shot') {
+          const b = e.target.closest('button'); b.disabled = true; b.textContent = '…';
+          try {
+            last = await post(ctx, '/api/screenshot');
+            img.src = last.image; prev.hidden = false;
+            ctx.toast('Guardada en Imágenes › Off Deck');
+          } catch (err) { ctx.toast(err.message); }
+          b.disabled = false; b.textContent = '📸 Capturar';
+        } else if (a === 'snip') {
+          post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: 'snip' }).catch(err => ctx.toast(err.message));
+        } else if (e.target.closest('.shot-prev') && last) {
+          ctx.sheet('Captura', body => {
+            body.classList.add('form');
+            body.innerHTML = `<img class="shot-big" src="${last.image}" alt="Captura"><p class="muted">${esc(last.file)}</p>`;
+          });
+        }
+      };
+    },
+  };
+
+  // ======================= ESCRITORIOS =======================
+  W.desktops = {
+    name: 'Escritorios y ventanas', desc: 'Escritorios virtuales, vista de tareas, notificaciones…', size: [4, 2], min: [2, 1],
+    create(el, cfg, ctx) {
+      el.classList.add('desk');
+      const B = [['prev', '◀', 'Anterior'], ['next', '▶', 'Siguiente'], ['new', '＋', 'Nuevo'], ['close', '✕', 'Cerrar'],
+        ['view', '⧉', 'Vista'], ['desktop', '🖥️', 'Escritorio'], ['notif', '🔔', 'Avisos'], ['lock', '🔒', 'Bloquear']];
+      el.innerHTML = B.map(([k, i, t]) => `<button class="btn" data-k="${k}"><span class="btn-ico">${i}</span><span class="btn-lbl">${t}</span></button>`).join('');
+      el.onclick = e => {
+        const b = e.target.closest('[data-k]'); if (!b || editing()) return;
+        b.classList.add('pressed'); setTimeout(() => b.classList.remove('pressed'), 200);
+        post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k }).catch(err => ctx.toast(err.message));
+      };
+    },
+  };
+
+  // ======================= DISCORD =======================
+  W.discord = {
+    name: 'Discord', desc: 'Silenciarte y ensordecerte con un toque', size: [3, 2], min: [2, 1],
+    // Por defecto F13/F14: no existen en el teclado físico, no chocan con juegos ni con AltGr
+    // (en teclado español Ctrl+Alt equivale a AltGr y Discord no recibía el atajo).
+    settings(body, cfg, ctx, close) {
+      body.classList.add('form');
+      body.innerHTML = `<p class="muted">Off Deck pulsa un atajo de teclado y Discord reacciona. Para enlazarlos:</p>
+        <ol class="muted dc-steps"><li>En Discord abre <b>Ajustes → Atajos de teclado → Añadir atajo</b> y elige <b>Activar/desactivar silencio</b>.</li>
+        <li>Pulsa aquí <b>Enviar a Discord</b> y, durante la cuenta atrás de 5 segundos, pulsa <b>Grabar atajo</b> en Discord. Off Deck pulsa la tecla por ti y Discord la graba.</li>
+        <li>Repite con <b>Activar/desactivar ensordecer</b>.</li></ol>
+        <form class="btn-form">
+          <label>Atajo de silenciar<input name="muteKeys" placeholder="f13"></label>
+          <button type="button" class="pick" data-send="mute">Enviar a Discord (silenciar)</button>
+          <label>Atajo de ensordecer<input name="deafKeys" placeholder="f14"></label>
+          <button type="button" class="pick" data-send="deafen">Enviar a Discord (ensordecer)</button>
+          <p class="muted dc-count" aria-live="polite"></p>
+          <button class="pick primary">Guardar</button>
+        </form>`;
+      const form = body.querySelector('form'), count = body.querySelector('.dc-count');
+      form.muteKeys.value = cfg.muteKeys || ''; form.deafKeys.value = cfg.deafKeys || '';
+      const store = async () => { cfg.muteKeys = form.muteKeys.value.trim(); cfg.deafKeys = form.deafKeys.value.trim(); await ctx.save(); };
+      form.querySelectorAll('[data-send]').forEach(b => b.onclick = async () => {
+        await store();
+        for (let n = 5; n > 0; n--) { count.textContent = `Pulsando en ${n}…`; await new Promise(r => setTimeout(r, 1000)); }
+        try { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.send }); count.textContent = '✔ Enviado. Si Discord lo ha grabado, ya está listo.'; }
+        catch (err) { count.textContent = err.message; }
+      });
+      form.onsubmit = async e => { e.preventDefault(); await store(); close(); };
+    },
+    create(el, cfg, ctx) {
+      el.classList.add('dc');
+      const st = (window.__offdeckDiscord = window.__offdeckDiscord || {});
+      el.innerHTML = `<button class="dc-btn" data-k="mute"><span>🎙️</span><b>Micro</b></button><button class="dc-btn" data-k="deafen"><span>🎧</span><b>Sonido</b></button>`;
+      const paint = () => {
+        el.querySelector('[data-k=mute]').classList.toggle('off', !!st.mute || !!st.deafen);
+        el.querySelector('[data-k=deafen]').classList.toggle('off', !!st.deafen);
+      };
+      el.onclick = async e => {
+        const b = e.target.closest('[data-k]'); if (!b || editing()) return;
+        try { await post(ctx, '/api/hotkey', { widget: ctx.widgetId, key: b.dataset.k }); st[b.dataset.k] = !st[b.dataset.k]; paint(); }
+        catch (err) { ctx.toast(err.message); }
+      };
+      // Mantener pulsado = volver a sincronizar el dibujo si se ha desfasado con Discord
+      el.oncontextmenu = e => { e.preventDefault(); st.mute = st.deafen = false; paint(); ctx.toast('Estado reiniciado'); };
+      paint();
+    },
+  };
+
+  // ======================= OBS =======================
+  W.obs = {
+    name: 'OBS Studio', desc: 'Escenas, grabar, emitir y silenciar micro', size: [4, 3], min: [3, 2],
+    create(el, cfg, ctx) {
+      el.classList.add('obsw');
+      const off = ctx.on('obs', o => {
+        if (!o.enabled) {
+          el.innerHTML = '<div class="empty"><span class="w-ico">🎬</span><button class="pick primary">Conectar OBS</button></div>';
+          el.querySelector('button').onclick = () => ctx.openSettings();
+          return;
+        }
+        if (!o.connected) {
+          el.innerHTML = `<div class="obs-head"><span class="dot bad"></span><b>OBS</b></div><p class="hint">${esc(o.error || 'Conectando…')}</p>`;
+          return;
+        }
+        el.innerHTML = `<div class="obs-head"><span class="dot ok"></span><b>OBS</b>
+            <span class="obs-live">${o.streaming ? '<i class="live">EN DIRECTO</i>' : ''}${o.recording ? '<i class="rec">● REC</i>' : ''}</span></div>
+          <div class="obs-scenes">${o.scenes.map(s => `<button class="obs-scene${s === o.current ? ' on' : ''}" data-scene="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+          <div class="obs-ctrl">
+            <button class="obs-rec${o.recording ? ' on' : ''}" data-op="record">${o.recording ? '■ Parar' : '● Grabar'}</button>
+            <button class="obs-stream${o.streaming ? ' on' : ''}" data-op="stream">${o.streaming ? '■ Terminar' : '📡 Emitir'}</button>
+            ${o.inputs.map(i => `<button class="obs-in${i.muted ? ' muted' : ''}" data-input="${esc(i.name)}" title="${esc(i.name)}">${i.kind === 'mic' ? (i.muted ? '🔇' : '🎙️') : (i.muted ? '🔇' : '🔊')}</button>`).join('')}
+          </div>`;
+      });
+      el.onclick = e => {
+        if (editing()) return;
+        const b = e.target.closest('button'); if (!b) return;
+        const run = body => post(ctx, '/api/obs', body).catch(err => ctx.toast(err.message));
+        if (b.dataset.scene) run({ op: 'scene', scene: b.dataset.scene });
+        else if (b.dataset.input) run({ op: 'mute', input: b.dataset.input });
+        else if (b.dataset.op === 'record') run({ op: 'record' });
+        else if (b.dataset.op === 'stream') confirmTap(b, b.classList.contains('on') ? '¿Terminar?' : '¿Emitir?', () => run({ op: 'stream' }));
+      };
+      return { destroy: off };
+    },
+    settings(body, cfg, ctx, done) {
+      body.classList.add('form');
+      ctx.api('/api/obs').then(o => {
+        body.innerHTML = `<form class="btn-form">
+          <p class="muted">En OBS: <b>Herramientas → Ajustes del servidor WebSocket</b> → marca "Activar servidor WebSocket". En "Mostrar información de conexión" verás el puerto y la contraseña.</p>
+          <div class="two"><label>Dirección<input name="host" value="${esc(o.host || '127.0.0.1')}"></label><label>Puerto<input name="port" type="number" value="${o.port || 4455}"></label></div>
+          <label>Contraseña<input name="password" type="password" placeholder="${o.hasPassword ? '•••••• (guardada; escribe para cambiarla)' : 'La del servidor WebSocket de OBS'}" autocomplete="off"></label>
+          <label class="check"><input type="checkbox" name="enabled" ${o.enabled || !o.hasPassword ? 'checked' : ''}>Conectar con OBS</label>
+          <button class="pick primary">Guardar</button></form>`;
+        body.querySelector('form').onsubmit = async e => {
+          e.preventDefault();
+          const f = e.target.elements;
+          try { await post(ctx, '/api/obs/config', { host: f.host.value.trim(), port: +f.port.value, password: f.password.value, enabled: f.enabled.checked }); done(); }
+          catch (err) { ctx.toast(err.message); }
+        };
+      }).catch(e => { body.innerHTML = `<p class="hint">${esc(e.message)}</p>`; });
+    },
+  };
+
+  // ======================= YOUTUBE =======================
+  W.youtube = {
+    name: 'YouTube', desc: 'Suscriptores, visitas y tu último vídeo', size: [4, 2], min: [2, 2],
+    create(el, cfg, ctx) {
+      el.classList.add('yt');
+      const load = async () => {
+        let d;
+        try { d = await ctx.api('/api/youtube'); }
+        catch (e) {
+          if (/Configura/.test(e.message)) {
+            el.innerHTML = '<div class="empty"><span class="w-ico">▶️</span><button class="pick primary">Conectar mi canal</button></div>';
+            el.querySelector('button').onclick = () => ctx.openSettings();
+          } else el.innerHTML = `<p class="hint">${esc(e.message)}</p>`;
+          return;
+        }
+        const today = d.subsToday ? `<i class="${d.subsToday > 0 ? 'up' : 'down'}">${d.subsToday > 0 ? '+' : ''}${d.subsToday} hoy</i>` : '';
+        el.innerHTML = `<div class="yt-head">${d.thumb ? `<img src="${esc(d.thumb)}" alt="">` : ''}<b>${esc(d.title)}</b></div>
+          <div class="yt-stats">
+            <div class="yt-subs"><b>${d.subs == null ? 'Oculto' : d.subs.toLocaleString('es-ES')}</b><span>suscriptores ${today}</span></div>
+            <div><b>${fmtNum(d.views)}</b><span>visitas</span></div><div><b>${d.videos}</b><span>vídeos</span></div>
+          </div>
+          ${d.latest ? `<div class="yt-last">${d.latest.thumb ? `<img src="${esc(d.latest.thumb)}" alt="">` : ''}<div><small>Último vídeo</small><p>${esc(d.latest.title)}</p>
+            <small>${d.latest.views != null ? fmtNum(d.latest.views) + ' visitas' : ''}${d.latest.likes != null ? ' · ' + fmtNum(d.latest.likes) + ' me gusta' : ''}</small></div></div>` : ''}`;
+      };
+      load();
+      const id = setInterval(load, 10 * 60000);
+      return { destroy: () => clearInterval(id) };
+    },
+    settings(body, cfg, ctx, done) {
+      body.classList.add('form');
+      ctx.api('/api/youtube/config').then(c => {
+        body.innerHTML = `<form class="btn-form">
+          <label>Tu canal<input name="channel" value="${esc(c.channel)}" placeholder="@tucanal"></label>
+          <label>Clave de la API de YouTube<input name="apiKey" type="password" placeholder="${c.hasKey ? '•••••• (guardada; escribe para cambiarla)' : 'AIza…'}" autocomplete="off"></label>
+          <details class="muted"><summary>Cómo conseguir la clave (gratis, 3 minutos)</summary>
+            <ol><li>Entra en <b>console.cloud.google.com</b> con tu cuenta de Google y crea un proyecto.</li>
+            <li>En "APIs y servicios → Biblioteca" busca <b>YouTube Data API v3</b> y pulsa Habilitar.</li>
+            <li>En "Credenciales" → Crear credenciales → <b>Clave de API</b>. Cópiala aquí.</li>
+            <li>Recomendado: en la clave, "Restringir clave" → solo YouTube Data API v3.</li></ol>
+            <p>La clave se guarda solo en tu PC (no en la tablet).</p></details>
+          <button class="pick primary">Guardar</button></form>`;
+        body.querySelector('form').onsubmit = async e => {
+          e.preventDefault();
+          const f = e.target.elements;
+          try { await post(ctx, '/api/youtube/config', { channel: f.channel.value, apiKey: f.apiKey.value }); done(); }
+          catch (err) { ctx.toast(err.message); }
+        };
+      }).catch(e => { body.innerHTML = `<p class="hint">${esc(e.message)}</p>`; });
+    },
+  };
+
+  // ======================= WEB =======================
+  const WEB_PRESETS = [
+    ['MetaTFT · comps', 'https://www.metatft.com/comps'],
+    ['TFT Academy', 'https://tftacademy.com/tierlist/comps'],
+    ['tactics.tools', 'https://tactics.tools/team-compositions'],
+    ['Mobalytics', 'https://mobalytics.gg/tft/team-comps'],
+  ];
+  const openFull = url => {
+    if (window.OffDeckApp && window.OffDeckApp.openWeb) window.OffDeckApp.openWeb(url);
+    else window.open(url, '_blank', 'noopener');
+  };
+  W.web = {
+    name: 'Web', desc: 'Una web dentro del panel (comps de TFT, guías, lo que quieras)', size: [6, 5], min: [3, 2],
+    create(el, cfg, ctx) {
+      el.classList.add('webw');
+      el.closest('.widget').classList.add('bleed');
+      if (!cfg.url) {
+        el.innerHTML = `<div class="empty"><span class="w-ico">🌐</span><div class="web-presets">${WEB_PRESETS.map(([n, u]) => `<button class="pick" data-u="${esc(u)}">${esc(n)}</button>`).join('')}</div>
+          <button class="linkish" data-other>Otra web…</button></div>`;
+        el.onclick = e => {
+          const b = e.target.closest('[data-u]');
+          if (b) { cfg.url = b.dataset.u; ctx.save(); W.web.create(el, cfg, ctx); return; }
+          if (e.target.closest('[data-other]')) ctx.openSettings();
+        };
+        return;
+      }
+      const z = Math.max(0.4, Math.min(1, (+cfg.zoom || 100) / 100));
+      el.innerHTML = `<div class="web-frame"><iframe src="${esc(cfg.url)}" style="width:${100 / z}%;height:${100 / z}%;transform:scale(${z})"
+          referrerpolicy="no-referrer-when-downgrade" allow="clipboard-write; fullscreen" loading="lazy" title="${esc(cfg.url)}"></iframe></div>
+        <div class="web-bar"><button data-a="reload" aria-label="Recargar">↻</button><button data-a="full" aria-label="Abrir a pantalla completa">⤢</button></div>
+        <p class="web-tip">¿Se queda en blanco? Esa web no se deja mostrar dentro de otra: pulsa ⤢.</p>`;
+      const frame = el.querySelector('iframe');
+      setTimeout(() => { const t = el.querySelector('.web-tip'); if (t) t.remove(); }, 12000);
+      el.querySelector('.web-bar').onclick = e => {
+        const a = e.target.closest('[data-a]')?.dataset.a; if (!a || editing()) return;
+        if (a === 'reload') frame.src = cfg.url;
+        if (a === 'full') openFull(cfg.url);
+      };
+    },
+    settings(body, cfg, ctx, done) {
+      body.classList.add('form');
+      body.innerHTML = `<form class="btn-form">
+        <div class="web-presets">${WEB_PRESETS.map(([n, u]) => `<button type="button" class="pick" data-u="${esc(u)}">${esc(n)}</button>`).join('')}</div>
+        <label>Dirección<input name="url" type="url" value="${esc(cfg.url || '')}" placeholder="https://…"></label>
+        <label>Zoom<select name="zoom">${[100, 90, 80, 70, 60, 50].map(v => `<option value="${v}" ${(+cfg.zoom || 100) === v ? 'selected' : ''}>${v} %</option>`).join('')}</select></label>
+        <p class="muted">Con menos zoom cabe más contenido de la web en el widget.</p>
+        <button class="pick primary">Guardar</button></form>`;
+      const f = body.querySelector('form');
+      f.onclick = e => { const b = e.target.closest('[data-u]'); if (b) f.elements.url.value = b.dataset.u; };
+      f.onsubmit = e => {
+        e.preventDefault();
+        const u = f.elements.url.value.trim();
+        if (u && !/^https?:\/\//i.test(u)) return ctx.toast('La dirección debe empezar por https://');
+        cfg.url = u; cfg.zoom = +f.elements.zoom.value; ctx.save(); done();
+      };
+    },
+  };
+})();

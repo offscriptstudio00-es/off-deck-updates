@@ -1,0 +1,66 @@
+{
+  "name": "off-deck-desktop",
+  "version": "1.6.0",
+  "description": "Off Deck Desktop — multi-display dashboard manager",
+  "main": "desktop/main.js",
+  "author": "Off Deck",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --publish never",
+    "pack": "electron-builder --dir --win",
+    "sync-version": "node scripts/sync-version.js",
+    "version": "node scripts/sync-version.js && git add agent/server.js panel/app.js panel/sw.js",
+    "release": "node scripts/make-release.js"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.offscript.offdeck",
+    "productName": "Off Deck",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "agent/**/*",
+      "panel/**/*",
+      "LEEME.md",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Off-Deck-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Off Deck",
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "offscriptstudio00-es",
+        "repo": "off-deck-updates",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.0"
+  }
+}

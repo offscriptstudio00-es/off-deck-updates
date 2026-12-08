@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Off Deck</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="noche">
+
+<!-- Emparejamiento -->
+<section id="pair" class="screen" hidden>
+  <div class="pair-card">
+    <div class="logo">Off<span>Deck</span></div>
+    <p>Escribe el PIN que aparece en la ventana de Off Deck de tu PC.</p>
+    <form id="pairForm" autocomplete="off">
+      <input id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="000000" aria-label="PIN">
+      <button type="submit">Conectar</button>
+    </form>
+    <p id="pairMsg" class="msg" role="alert"></p>
+  </div>
+</section>
+
+<!-- Panel -->
+<main id="board" aria-label="Panel de widgets"></main>
+<nav id="dots" class="dots" aria-label="Páginas" hidden></nav>
+<div id="pageName" class="page-name hide" aria-live="polite"></div>
+
+<!-- Botón de menú (esquina) -->
+<button id="menuBtn" class="menu-btn" aria-label="Menú">⋯</button>
+
+<!-- Barra de edición -->
+<nav id="toolbar" class="toolbar" hidden>
+  <button data-act="edit" class="primary">Editar</button>
+  <button data-act="add">Añadir widget</button>
+  <button data-act="pages">Páginas</button>
+  <button data-act="theme">Tema</button>
+  <button data-act="fullscreen">Pantalla completa</button>
+  <button data-act="close" aria-label="Cerrar menú">✕</button>
+</nav>
+
+<!-- Hojas (añadir widget / temas) -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-card">
+    <header><h2 id="sheetTitle"></h2><button data-act="sheet-close" aria-label="Cerrar">✕</button></header>
+    <div id="sheetBody" class="sheet-body"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<!-- PC apagado o sin conexión -->
+<div id="waiting" class="waiting" hidden>
+  <div class="logo">Off<span>Deck</span></div>
+  <p>Esperando a tu PC…</p>
+  <small>Comprueba que el PC está encendido y en la misma Wi-Fi.</small>
+</div>
+
+<script src="widgets.js"></script>
+<script src="widgets-pc.js"></script>
+<script src="widget-tft.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

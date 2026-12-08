@@ -1,0 +1,23 @@
+# Off Deck — novedades
+
+## 1.6.0
+- **Actualizador nuevo con instalador**: si instalas Off Deck con `Off-Deck-Setup-X.Y.Z.exe`, las actualizaciones se descargan desde GitHub, se verifican con su huella sha512 y se instalan solas al reiniciar, también si está en Archivos de programa. Al arrancar y cada 6 horas comprueba en segundo plano si hay versión nueva y te avisa con una notificación de Windows, pero nunca instala nada sin que lo pidas.
+- El repositorio de actualizaciones viene configurado por defecto.
+- La copia portable (carpeta con .bat) sigue actualizándose con el zip, que ahora comprueba que la descarga esté completa. Si una versión solo trae instalador, Off Deck lo descarga para que lo abras.
+- Nuevo `Publicar versión.bat`: crea el instalador y deja en una carpeta todo lo que hay que subir a la Release, junto con las notas, y abre la página de GitHub ya rellenada.
+
+## 1.5.0
+- **OFFI 2.0**: la mascota tiene comida, energía y diversión, y su estado se guarda en el PC: tablet, pantallas y escritorio ven la misma mascota. Gana experiencia si la cuidas y evoluciona en 5 niveles (Bebé → Explorador → Compañero → Veterano → Leyenda), con accesorios y aura.
+  - En el panel: tócala para ver su ficha (mimar, comer, jugar a la pelota, dormir, cambiar el nombre), arrástrala a donde quieras (recuerda el sitio) o haz doble toque para mimarla. Se pasea y se sienta encima de los widgets.
+  - Reacciona a lo que pasa en el PC: baila con la música y dice qué suena, se queja si la CPU pasa del 85 %, avisa de las notas nuevas de Posdata y saluda a los dispositivos que se emparejan. Pide comida o juego cuando lo necesita y se duerme si se queda sin energía. Nunca "muere": con el PC apagado solo cuentan 8 horas como máximo.
+  - En el escritorio también recibe estas reacciones: clic para mimar y clic derecho para dar de comer.
+- **Música adaptativa**: el widget cambia de color y diseño según suene Spotify (verde, carátula cuadrada) o YouTube (rojo, miniatura panorámica), con el fondo difuminado de la carátula. Hay una opción de diseño neutro.
+- **Cambio de página por música**: en los ajustes del widget eliges a qué página ir cuando empieza a sonar Spotify o YouTube.
+- Arreglo: la carátula ya no se sale del widget de música cuando es pequeño.
+
+## 1.4.0
+- **Emparejar con QR**: la app de escritorio y `pc.html` muestran un código QR. La tablet lo escanea con la cámara o Google Lens y queda emparejada sin escribir IP ni PIN. El código sirve una sola vez y caduca a los 10 minutos. El PIN sigue disponible como alternativa.
+- **Discord arreglado**: las teclas se envían con SendInput, código de escaneo y pulsación sostenida, que Discord sí detecta. Los atajos por defecto pasan a ser **F13 / F14**, teclas que no existen en el teclado físico: no chocan con juegos ni con AltGr (Ctrl+Alt) del teclado español. En los ajustes del widget hay un botón *Enviar a Discord* para que Discord grabe la tecla. Hay que volver a grabar los atajos en Discord una vez.
+- **Inicio con Windows opcional**: nuevo interruptor en Configuración (antes se activaba siempre a la fuerza).
+- **Datos personales fuera del instalador y del repositorio**: `data/` ya no se empaqueta ni se sube a Git. Los datos de TFT se descargan en el primer arranque.
+- **Una sola versión**: app, agente, panel y caché del panel usan la versión de `package.json` (`npm run sync-version`, o automático con `npm version`).
