@@ -225,37 +225,64 @@ const plannerList = (p, setKey) => {
   const k = Object.keys(p).find(x => x.toLowerCase() === String(setKey).toLowerCase());
   return k ? p[k] : null;
 };
-async function decodeTeam(dataDir, code) {
-  const m = String(code || '').trim().match(/^([0-9A-Fa-f]{2})([0-9A-Fa-f]+?)(TFTSet\d+[\w]*)$/);
+// Lo que el usuario ya ha enseñado: { TFTSet19: { v: '02', map: { '43f': 'DA_Zeri19' } } }
+const learnedFile = dataDir => path.join(dataDir, 'tft-codes-learned.json');
+function readLearned(dataDir) { try { return JSON.parse(fs.readFileSync(learnedFile(dataDir), 'utf8')); } catch { return {}; } }
+function learn(dataDir, setKey, version, map) {
+  if (!/^TFTSet\d+\w*$/.test(String(setKey))) throw new Error('Set no válido');
+  const all = readLearned(dataDir);
+  const cur = all[setKey] || { v: version || '02', map: {} };
+  for (const [k, v] of Object.entries(map || {})) if (/^[0-9a-f]{2,3}$/i.test(k) && v) cur.map[k.toLowerCase()] = String(v);
+  if (version) cur.v = version;
+  all[setKey] = cur; fs.writeFileSync(learnedFile(dataDir), JSON.stringify(all, null, 2));
+  return cur;
+}
+// Tabla oficial: CommunityDragon o, si aún no tiene el set, la que trae el propio cliente de TFT abierto
+async function officialTable(dataDir, setKey, fromClient) {
+  let list = null;
+  try { list = plannerList(await loadPlanner(dataDir), setKey) || plannerList(await loadPlanner(dataDir, true), setKey); } catch {}
+  if (!list && fromClient) { try { const t = await fromClient(); if (t) list = plannerList(t, setKey); } catch {} }
+  return list;
+}
+async function decodeTeam(dataDir, code, fromClient) {
+  const m = String(code || '').trim().match(/^([0-9A-Fa-f]{2})([0-9A-Fa-f]+?)(TFTSet\d+\w*)$/);
   if (!m) throw new Error('Eso no parece un código del planificador de equipos (debe terminar en «TFTSet» y un número)');
   const [, version, body, setKey] = m;
-  const width = body.length % 3 === 0 && body.length / 3 === 10 && version !== '01' ? 3 : 2;
-  let list = plannerList(await loadPlanner(dataDir), setKey);
-  if (!list) list = plannerList(await loadPlanner(dataDir, true), setKey);
-  if (!list) throw new Error(`Todavía no hay datos de códigos para ${setKey}`);
-  const byCode = new Map(list.map(e => [+e.team_planner_code, e]));
-  const units = [], missing = [];
+  const width = version === '01' ? 2 : 3;                    // v01: 2 cifras por casilla; v02 (Set 18+): 3 cifras
+  const list = await officialTable(dataDir, setKey, fromClient);
+  const byCode = new Map((list || []).map(e => [+e.team_planner_code, e]));
+  const learned = (readLearned(dataDir)[setKey] || {}).map || {};
+  const units = [];
   for (let i = 0; i + width <= body.length; i += width) {
-    const n = parseInt(body.slice(i, i + width), 16); if (!n) continue;
-    const e = byCode.get(n); if (e) units.push({ id: e.character_id, name: e.display_name }); else missing.push(n);
+    const hex = body.slice(i, i + width).toLowerCase(), n = parseInt(hex, 16); if (!n) continue;
+    const e = byCode.get(n);
+    if (e) units.push({ id: e.character_id, name: e.display_name, code: hex });
+    else if (learned[hex]) units.push({ id: learned[hex], name: '', code: hex, learned: true });
+    else units.push({ id: null, name: '', code: hex });
   }
-  if (!units.length) throw new Error('El código no contiene campeones que reconozca');
-  return { set: setKey, units, missing: missing.length };
+  if (!units.length) throw new Error('El código no contiene campeones');
+  return { set: setKey, version, units, official: !!list };
 }
-async function encodeTeam(dataDir, ids, setNumber) {
-  const p = await loadPlanner(dataDir);
+async function encodeTeam(dataDir, ids, setNumber, fromClient) {
+  const p = await loadPlanner(dataDir).catch(() => ({}));
   const keys = Array.isArray(p) ? [] : Object.keys(p);
-  const setKey = keys.find(k => new RegExp(`^TFTSet${setNumber}$`, 'i').test(k)) || keys.filter(k => /^TFTSet\d+$/i.test(k)).sort((a, b) => +b.slice(6) - +a.slice(6))[0];
-  const list = plannerList(p, setKey) || [];
-  const byId = new Map(list.map(e => [e.character_id, +e.team_planner_code]));
-  const byCore = new Map(list.map(e => [coreId(e.character_id), +e.team_planner_code]));
-  const codes = ids.map(id => byId.get(id) || byCore.get(coreId(id))).filter(Boolean).slice(0, 10);
-  if (!codes.length) throw new Error('Ningún campeón de esta comp está en la tabla de códigos de este set');
+  const want = `TFTSet${setNumber}`;
+  const learnedAll = readLearned(dataDir);
+  let list = await officialTable(dataDir, want, fromClient), setKey = want;
+  if (!list && !learnedAll[want]) { setKey = keys.filter(k => /^TFTSet\d+$/i.test(k)).sort((a, b) => +b.slice(6) - +a.slice(6))[0]; list = setKey ? plannerList(p, setKey) : null; }
+  const byId = new Map((list || []).map(e => [e.character_id, +e.team_planner_code]));
+  const byCore = new Map((list || []).map(e => [coreId(e.character_id), +e.team_planner_code]));
+  const learned = learnedAll[setKey] || { v: '02', map: {} };
+  const rev = new Map(Object.entries(learned.map).map(([hex, id]) => [id, parseInt(hex, 16)]));
+  const revCore = new Map(Object.entries(learned.map).map(([hex, id]) => [coreId(id), parseInt(hex, 16)]));
+  const codes = ids.map(id => byId.get(id) || byCore.get(coreId(id)) || rev.get(id) || revCore.get(coreId(id))).filter(Boolean).slice(0, 10);
+  if (!codes.length) throw new Error('Todavía no conozco los códigos de estos campeones. Importa antes algún código de MetaTFT que los lleve.');
+  const width = list ? (+(setKey.match(/\d+/) || [0])[0] >= 18 ? 3 : 2) : (learned.v === '01' ? 2 : 3);
   while (codes.length < 10) codes.push(0);
-  return '01' + codes.map(n => n.toString(16).toUpperCase().padStart(2, '0')).join('') + setKey;
+  return (width === 3 ? '02' : '01') + codes.map(n => n.toString(16).padStart(width, '0')).join('') + setKey;
 }
 
 // "TFT19_Elise", "DA_Elise19" → "elise" (los datos de CommunityDragon y los oficiales usan ids distintos)
 function coreId(id) { return String(id || '').replace(/^(TFT\d*_|DA_)/i, '').replace(/\d+$/, '').toLowerCase(); }
 
-module.exports = { get, decodeTeam, encodeTeam, coreId };
+module.exports = { get, decodeTeam, encodeTeam, coreId, learn };

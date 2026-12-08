@@ -176,7 +176,21 @@
         const q = (r.queues || {})[cfg.queue || 'RANKED_TFT'];
         const hist = (r.history || []).filter(g => !cfg.queue || cfg.queue === 'RANKED_TFT' ? !g.queue || /RANKED_TFT$|^$/.test(g.queue) || g.placement : g.queue === cfg.queue).slice(0, 8);
         if (!q || !q.tier) {
-          el.innerHTML = `<div class="rk-empty">${emblem('')}<b>${r.connected ? 'Sin clasificar' : 'Abre TFT'}</b><small>${r.connected ? 'Juega tus partidas de colocación' : 'Se lee del cliente de Riot de este PC'}</small></div>`;
+          el.innerHTML = `<div class="rk-empty">${emblem('')}<b>${r.connected ? 'Sin clasificar' : 'Abre TFT'}</b><small>${r.connected ? 'Juega tus partidas de colocación' : 'Se lee del cliente de Riot de este PC'}</small>${r.connected ? '' : '<button class="linkish rk-why">¿Lo tienes abierto y no sale?</button>'}</div>`;
+          const why = el.querySelector('.rk-why');
+          if (why) why.onclick = async () => {
+            try {
+              const d = await ctx.api('/api/tft/rank'), g = d.debug || {};
+              ctx.sheet('Rango TFT · diagnóstico', b => {
+                b.classList.add('form');
+                b.innerHTML = `<p class="muted">Esto es lo que Off Deck ha encontrado en el PC. Si tienes TFT abierto y aun así no conecta, mándale a Claude una captura de esta pantalla.</p>
+                  <p><b>Programas de Riot abiertos:</b> ${esc((g.processes || []).join(', ') || 'ninguno')}</p>
+                  <p><b>Archivos lockfile:</b> ${esc((g.lockfiles || []).join(' · ') || 'ninguno')}</p>
+                  <p><b>Intentos:</b> ${esc((g.tried || []).join(' · ') || 'ninguno')}</p>
+                  <p class="muted">Última búsqueda: ${g.at ? new Date(g.at).toLocaleTimeString('es-ES') : 'todavía no'}</p>`;
+              });
+            } catch (err) { ctx.toast(err.message); }
+          };
           return;
         }
         const lp = q.rated ? q.lp : Math.max(0, Math.min(100, q.lp || 0));
@@ -213,6 +227,29 @@
             <span class="tc-mini">${(c.units || []).slice(0, 8).map(u => byId[u.id] ? `<img src="${esc(byId[u.id].icon)}" alt="">` : '').join('')}</span></span>
           <span class="acts"><button data-up="${i}" aria-label="Subir">↑</button><button data-edit="${i}" aria-label="Editar">✎</button><button data-dup="${i}" aria-label="Duplicar">⧉</button><button data-del="${i}" aria-label="Borrar">✕</button></span></li>`).join('') || '<li class="hint">Aún no tienes comps guardadas.</li>'}</ul>
         <div class="row2"><button class="pick" data-import>📋 Importar código</button><button class="pick" data-new>＋ Nueva comp</button><button class="pick primary" data-done>Listo</button></div>`;
+    };
+
+    // Enseñar códigos: CommunityDragon todavía no publica la tabla del set nuevo, así que la primera vez
+    // que aparece un campeón le preguntamos al usuario cuál es (lo ve en MetaTFT, en el mismo orden).
+    const teachView = (r, code) => {
+      const champs = [...tftData.champions].sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+      const opts = champs.map(c => `<option value="${esc(c.id)}">${esc(c.name)} (${c.cost})</option>`).join('');
+      body.innerHTML = `<form class="btn-form tc-teach" onsubmit="return false">
+        <p class="muted">Riot aún no ha publicado la tabla de códigos de <b>${esc(r.set)}</b>, así que Off Deck no sabe qué campeón es cada código. Dímelo <b>una sola vez</b>: mira la comp en MetaTFT y elige los campeones <b>en el mismo orden</b> en que aparecen. Los siguientes códigos se importarán solos.</p>
+        ${r.units.map((u, i) => u.id ? `<div class="tc-teach-row known"><span>${i + 1}</span><b>${esc(u.name || u.id)}</b></div>` : `<label class="tc-teach-row"><span>${i + 1}</span><select data-code="${esc(u.code)}"><option value="">¿Qué campeón es?</option>${opts}</select></label>`).join('')}
+        <div class="row2"><button type="button" class="pick" data-cancel>Cancelar</button><button type="button" class="pick primary" data-teach>Guardar y crear la comp</button></div>
+        <p class="muted tc-imsg"></p></form>`;
+      body.querySelector('[data-teach]').onclick = async () => {
+        const map = {}; let missing = 0;
+        body.querySelectorAll('select[data-code]').forEach(sel => { if (sel.value) map[sel.dataset.code] = sel.value; else missing++; });
+        if (missing) { body.querySelector('.tc-imsg').textContent = `Faltan ${missing} por elegir`; return; }
+        try {
+          await ctx.api('/api/tft/learn', { method: 'POST', body: JSON.stringify({ set: r.set, version: r.version, map }) });
+          const again = await ctx.api('/api/tft/import', { method: 'POST', body: JSON.stringify({ code }) });
+          edit(null, { id: uid(), name: '', tier: '', plan: '', notes: '', levels: [], units: again.units.filter(u => u.known).map(u => ({ id: u.id, items: [] })) });
+          ctx.toast('✔ Aprendido. Los próximos códigos con estos campeones se importan solos.');
+        } catch (err) { body.querySelector('.tc-imsg').textContent = '⚠ ' + err.message; }
+      };
     };
 
     // Importar un código del planificador (MetaTFT → "Copy team code", tactics.tools, el juego…)
@@ -252,6 +289,9 @@
         msg.textContent = 'Leyendo el código…';
         try {
           const r = await ctx.api('/api/tft/import', { method: 'POST', body: JSON.stringify({ code: ta.value }) });
+          // Campeones cuyo código aún no conoce nadie (Set nuevo): se aprenden una vez y ya quedan guardados
+          const toLearn = r.units.filter(u => !u.id && u.code);
+          if (toLearn.length) { teachView(r, ta.value); return; }
           const unknown = r.units.filter(u => !u.known);
           const c = { id: uid(), name: '', tier: '', plan: '', notes: '', levels: [], units: r.units.filter(u => u.known).map(u => ({ id: u.id, items: [] })) };
           if (!c.units.length) { msg.textContent = `Son campeones de ${r.set}, pero tienes cargado ${tftData.setName}. Cambia el set arriba y vuelve a intentarlo.`; return; }

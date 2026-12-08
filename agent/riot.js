@@ -29,23 +29,50 @@ function get(port, p, auth) {
 }
 const lcu = p => get(creds.port, p, creds.password);
 
-// Busca el cliente: por la línea de comandos del proceso (puerto + contraseña) o por su archivo "lockfile"
-function findCreds() {
+// Busca el cliente de League o el cliente nuevo de TFT (TFTClient, desde el parche 18.6):
+// 1) línea de comandos con --app-port y --remoting-auth-token; 2) archivo "lockfile" junto al ejecutable
+// o en las carpetas de Riot Games. Se prueban todos los candidatos hasta que uno responda.
+riot.debug = { processes: [], lockfiles: [], tried: [], at: 0 };
+function findCandidates() {
   return new Promise(resolve => {
-    if (!IS_WIN) return resolve(null);
-    const ps = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '--remoting-auth-token' -and $_.Name -notmatch '^RiotClient' } | Select-Object -ExpandProperty CommandLine";
-    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 15000 }, (err, out) => {
-      const line = String(out || '').split(/\r?\n/).find(l => /--app-port=\d+/.test(l));
-      if (line) {
+    if (!IS_WIN) return resolve([]);
+    const ps = "$ErrorActionPreference='SilentlyContinue'; Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(LeagueClient|TFT|Teamfight)' -or $_.CommandLine -match '--remoting-auth-token' } | ForEach-Object { [pscustomobject]@{ n=$_.Name; p=$_.ExecutablePath; c=$_.CommandLine } } | ConvertTo-Json -Compress";
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 20000, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
+      let procs = []; try { procs = JSON.parse(String(out || '').trim() || '[]'); if (!Array.isArray(procs)) procs = [procs]; } catch {}
+      const cands = [], dirs = new Set();
+      riot.debug.processes = procs.map(p => p.n);
+      for (const p of procs) {
+        if (/^RiotClient/i.test(p.n)) continue;                       // el lanzador de Riot no tiene rangos
+        const line = String(p.c || '');
         const port = +(line.match(/--app-port=(\d+)/) || [])[1], password = (line.match(/--remoting-auth-token=([\w-]+)/) || [])[1];
-        if (port && password) return resolve({ port, password });
+        if (port && password) cands.push({ port, password, from: p.n });
+        if (p.p) { let d = path.dirname(p.p); for (let i = 0; i < 4; i++) { dirs.add(d); d = path.dirname(d); } }
       }
-      for (const dir of ['C:\\Riot Games\\League of Legends', 'C:\\Riot Games\\Teamfight Tactics', 'D:\\Riot Games\\League of Legends']) {
-        try { const [, , port, password] = fs.readFileSync(path.join(dir, 'lockfile'), 'utf8').split(':'); if (+port) return resolve({ port: +port, password }); } catch {}
+      for (const drive of ['C:', 'D:', 'E:', 'F:']) {
+        const root = drive + '\\Riot Games';
+        try { for (const sub of fs.readdirSync(root)) { dirs.add(path.join(root, sub)); try { for (const sub2 of fs.readdirSync(path.join(root, sub))) dirs.add(path.join(root, sub, sub2)); } catch {} } } catch {}
       }
-      resolve(null);
+      riot.debug.lockfiles = [];
+      for (const d of dirs) {
+        const f = path.join(d, 'lockfile');
+        try {
+          const parts = fs.readFileSync(f, 'utf8').trim().split(':');
+          riot.debug.lockfiles.push(f);
+          if (/^RiotClient|^Riot Client/i.test(parts[0])) continue;
+          if (+parts[2] && parts[3]) cands.push({ port: +parts[2], password: parts[3], from: f });
+        } catch {}
+      }
+      resolve(cands);
     });
   });
+}
+async function findCreds() {
+  riot.debug.tried = []; riot.debug.at = Date.now();
+  for (const c of await findCandidates()) {
+    try { await get(c.port, '/lol-gameflow/v1/gameflow-phase', c.password); riot.debug.tried.push(c.from + ': ok'); return c; }
+    catch (e) { riot.debug.tried.push(c.from + ': ' + e.message); }
+  }
+  return null;
 }
 
 const TIER_ES = { IRON: 'Hierro', BRONZE: 'Bronce', SILVER: 'Plata', GOLD: 'Oro', PLATINUM: 'Platino', EMERALD: 'Esmeralda', DIAMOND: 'Diamante', MASTER: 'Maestro', GRANDMASTER: 'Gran Maestro', CHALLENGER: 'Aspirante',
@@ -135,6 +162,14 @@ riot.load = function (dataDir) {
   if (!IS_WIN) return;
   const loop = async () => { try { await tick(); } catch {} setTimeout(loop, riot.state.connected ? 10000 : 30000).unref(); };
   setTimeout(loop, 3000).unref();
+};
+// El cliente incluye la tabla de códigos del planificador de su set (aunque CommunityDragon aún no la tenga)
+riot.plannerTable = async function () {
+  if (!creds) return null;
+  for (const p of ['/lol-game-data/assets/v1/tftchampions-teamplanner.json', '/lol-game-data/assets/v1/tftchampions.json']) {
+    try { const d = await lcu(p); if (d && typeof d === 'object') return d; } catch {}
+  }
+  return null;
 };
 riot.TIER_ES = TIER_ES;
 module.exports = riot;
