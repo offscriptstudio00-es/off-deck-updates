@@ -2,7 +2,7 @@
 (() => {
  const pet=document.getElementById('pet'), bubble=document.getElementById('bubble');
  const messages={happy:'¡Qué alegría!',dance:'¡A bailar!',sleep:'Zzz…',idle:'¡Hola!',walk:'Voy a dar una vuelta'};
- const pets=['robot','ghost','fox'];
+ const pets=['robot','ghost','fox','cat','slime','dragon','penguin','frog','owl'];
  function setPet(type){const petType=pets.includes(type)?type:'robot';pet.querySelector('.pet-sprite').style.backgroundImage=`url(assets/pets/${petType}-idle.png)`;pet.dataset.pet=petType;}
  setPet('robot');
  window.offi.onPet(setPet);

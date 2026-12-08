@@ -78,11 +78,63 @@ namespace OffDeck {
     }
 
     // Nombre del proceso de la ventana activa (para cambiar de página automáticamente)
+    // y última ventana "del usuario" (no de Off Deck) para el gestor de ventanas.
+    static IntPtr lastUser = IntPtr.Zero;
     public static string ForegroundProcess() {
       IntPtr h = GetForegroundWindow();
       if (h == IntPtr.Zero) return "";
       uint pid; GetWindowThreadProcessId(h, out pid);
-      try { return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { return ""; }
+      string n;
+      try { n = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { return ""; }
+      string k = Norm(n);
+      if (k != "offdeck" && k != "electron" && k != "powershell" && k != "explorer" && k != "shellexperiencehost" && k != "searchhost" && k != "startmenuexperiencehost") lastUser = h;
+      return n;
+    }
+
+    // ---------- gestor de ventanas ----------
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+    delegate bool MonitorEnumProc(IntPtr hMon, IntPtr hdc, ref RECT r, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc cb, IntPtr data);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr hMon, ref MONITORINFO mi);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hgt, uint flags);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+
+    static RECT WorkOf(IntPtr hMon) { var mi = new MONITORINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO)); GetMonitorInfo(hMon, ref mi); return mi.rcWork; }
+    static void Place(IntPtr h, int x, int y, int w, int hh) { if (IsZoomed(h) || IsIconic(h)) ShowWindow(h, 9); SetWindowPos(h, IntPtr.Zero, x, y, w, hh, 0x0004 | 0x0040); }
+
+    public static string WinOp(string op) {
+      IntPtr h = (lastUser != IntPtr.Zero && IsWindow(lastUser)) ? lastUser : GetForegroundWindow();
+      if (h == IntPtr.Zero) return "";
+      var title = new System.Text.StringBuilder(256); GetWindowText(h, title, 256);
+      IntPtr mon = MonitorFromWindow(h, 2);
+      RECT wa = WorkOf(mon); int W = wa.R - wa.L, H = wa.B - wa.T;
+      RECT r; GetWindowRect(h, out r);
+      switch (op) {
+        case "next": {
+          var mons = new System.Collections.Generic.List<IntPtr>();
+          EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate (IntPtr m, IntPtr dc, ref RECT rr, IntPtr d) { mons.Add(m); return true; }, IntPtr.Zero);
+          if (mons.Count < 2) return title.ToString();
+          int i = mons.IndexOf(mon); IntPtr dst = mons[(i + 1) % mons.Count];
+          RECT d2 = WorkOf(dst); bool max = IsZoomed(h);
+          int w = Math.Min(r.R - r.L, d2.R - d2.L), hh = Math.Min(r.B - r.T, d2.B - d2.T);
+          double fx = W > 0 ? (double)(r.L - wa.L) / W : 0, fy = H > 0 ? (double)(r.T - wa.T) / H : 0;
+          Place(h, d2.L + (int)(fx * (d2.R - d2.L)), d2.T + (int)(fy * (d2.B - d2.T)), w, hh);
+          if (max) ShowWindow(h, 3);
+          break; }
+        case "left": Place(h, wa.L, wa.T, W / 2, H); break;
+        case "right": Place(h, wa.L + W / 2, wa.T, W - W / 2, H); break;
+        case "max": ShowWindow(h, IsZoomed(h) ? 9 : 3); break;
+        case "min": ShowWindow(h, 6); break;
+        case "center": { int w = Math.Min(r.R - r.L, W), hh = Math.Min(r.B - r.T, H); Place(h, wa.L + (W - w) / 2, wa.T + (H - hh) / 2, w, hh); break; }
+        case "close": PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); break;
+        default: return "";
+      }
+      return title.ToString();
     }
 
     public static string Toggle(string[] names) {
@@ -581,6 +633,7 @@ function Run-Command($line) {
       'keys'    { [OffDeck.Keys]::Combo([byte[]]@($c.vk)) }
       'icon'    { $data = [OffDeck.Icons]::Png([string]$c.path, [int]$c.size) }
       'window'  { $data = [OffDeck.Win]::Toggle([string[]]@($c.names)) }
+      'winop'   { $data = [OffDeck.Win]::WinOp([string]$c.op) }
       'apps'    { $data = @([OffDeck.Mixer]::List()) }
       'appvol'  { [OffDeck.Mixer]::SetLevel([string]$c.name, [float][double]$c.level) }
       'appmute' { [OffDeck.Mixer]::ToggleMute([string]$c.name) }

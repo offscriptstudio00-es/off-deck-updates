@@ -82,6 +82,7 @@ async function refresh() {
     obs.state.current = sl.currentProgramSceneName;
     obs.state.streaming = !!(await request('GetStreamStatus')).outputActive;
     obs.state.recording = !!(await request('GetRecordStatus')).outputActive;
+    try { obs.state.replay = !!(await request('GetReplayBufferStatus')).outputActive; } catch { obs.state.replay = null; }   // null = no está activado en Ajustes → Salida
     const special = await request('GetSpecialInputs');
     const inputs = [];
     for (const k of ['mic1', 'mic2', 'mic3', 'desktop1', 'desktop2']) {
@@ -99,6 +100,8 @@ function onEvent(type, d) {
     case 'SceneListChanged': case 'SceneCreated': case 'SceneRemoved': case 'SceneNameChanged': return refresh();
     case 'StreamStateChanged': obs.state.streaming = !!d.outputActive; break;
     case 'RecordStateChanged': obs.state.recording = !!d.outputActive; break;
+    case 'ReplayBufferStateChanged': obs.state.replay = !!d.outputActive; break;
+    case 'ReplayBufferSaved': obs.emit('clip', { path: d.savedReplayPath || '' }); break;
     case 'InputMuteStateChanged': { const i = obs.state.inputs.find(x => x.name === d.inputName); if (i) i.muted = !!d.inputMuted; break; }
     default: return;
   }
@@ -110,6 +113,15 @@ obs.action = async function (a) {
   if (a.op === 'stream') return request('ToggleStream');
   if (a.op === 'record') return request('ToggleRecord');
   if (a.op === 'mute') return request('ToggleInputMute', { inputName: String(a.input) });
+  // Clip: guarda los últimos segundos (búfer de repetición). Si el búfer está apagado, lo enciende para la próxima vez.
+  if (a.op === 'clip') {
+    let active = false;
+    try { active = !!(await request('GetReplayBufferStatus')).outputActive; }
+    catch { throw new Error('Activa el búfer de repetición en OBS: Ajustes → Salida → Búfer de repetición'); }
+    if (!active) { await request('StartReplayBuffer'); return { started: true, message: 'Búfer de repetición encendido: a partir de ahora el botón guarda los últimos segundos' }; }
+    await request('SaveReplayBuffer'); return { saved: true };
+  }
+  if (a.op === 'replay') return request('ToggleReplayBuffer');
   throw new Error('Orden de OBS desconocida');
 };
 

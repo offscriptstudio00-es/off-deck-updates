@@ -50,13 +50,13 @@ const widgetGroups = [
     ['Estadísticas del PC','CPU, RAM, disco, GPU y tráfico de red'],['Temperaturas','CPU y gráfica en °C con aviso de color'],['Mezclador','Control de volumen por aplicación'],['Salida de audio','Cambia entre auriculares, altavoces y otros dispositivos'],['Brillo','Ajusta el brillo de pantallas compatibles'],['Procesos','Consulta y cierra procesos del PC'],['Volumen','Control del volumen general'],['Micrófono','Silenciar o activar el micrófono'],['Internet','Estado de conexión, ping y velocidad'],['Conexión con el PC','Estado del enlace entre tablet y ordenador']
   ]},
   { id:'productivity', name:'Productividad', icon:'✦', desc:'Organiza tu tiempo y tus tareas', items:[
-    ['Reloj','Hora, fecha y segundos'],['Calendario','Mes y próximos eventos'],['Cuenta atrás','Días que faltan para una fecha'],['Temporizador','Cuenta atrás rápida'],['Pomodoro','Bloques de concentración con estadísticas'],['Posdata','Notas rápidas sincronizadas entre dispositivos'],['Portapapeles','Envía y recibe texto entre tablet y PC']
+    ['Reloj','Hora, fecha y segundos'],['Hoy','Tu día de un vistazo'],['Prioridades','Lista corta de lo importante'],['Calendario','Mes y próximos eventos'],['Cuenta atrás','Días que faltan para una fecha'],['Temporizador','Cuenta atrás rápida'],['Pomodoro','Bloques de concentración con estadísticas'],['Posdata','Notas rápidas sincronizadas entre dispositivos'],['Portapapeles','Envía y recibe texto entre tablet y PC']
   ]},
   { id:'media', name:'Multimedia', icon:'♫', desc:'Controla lo que estás escuchando o emitiendo', items:[
     ['Música','Se adapta a Spotify o YouTube y puede cambiarte de página'],['OBS Studio','Escenas, grabación, emisión y fuentes de audio'],['Discord','Silenciar micrófono y audio con atajos']
   ]},
   { id:'control', name:'Accesos y control', icon:'▣', desc:'Acciones rápidas para el ordenador', items:[
-    ['Botones personalizados','Apps, webs, atajos y macros de varios pasos'],['Luces','Bombillas inteligentes con Home Assistant'],['Captura de pantalla','Captura el escritorio del PC y la muestra en el dashboard'],['Escritorios virtuales','Cambia, crea y cierra escritorios de Windows']
+    ['Botones personalizados','Apps, webs, atajos y macros de varios pasos'],['Ventanas','Mueve y coloca la ventana activa'],['Notificaciones','Los avisos de Windows en la tablet'],['Luces','Bombillas inteligentes con Home Assistant'],['Captura de pantalla','Captura el escritorio del PC y la muestra en el dashboard'],['Escritorios virtuales','Cambia, crea y cierra escritorios de Windows']
   ]},
   { id:'information', name:'Información', icon:'◉', desc:'Información útil a simple vista', items:[
     ['Tiempo','Previsión actual y próximos días'],['Mis comps (TFT)','Comps importadas de MetaTFT con guía de niveles'],['Rango TFT','Liga, LP y últimas partidas'],['Claude','Estado del servicio y uso de Claude Code'],['YouTube','Consulta las estadísticas del canal']
@@ -80,7 +80,7 @@ document.getElementById('sendOffiDesktop')?.addEventListener('click', async () =
 async function updateOffiModeLabel(){ const mode=await window.offDeck.getOffiMode(); const el=document.getElementById('offiModeLabel'); if(el) el.textContent=mode==='desktop'?'OFFI está en el escritorio principal.':'OFFI está dentro de la pantalla Off Deck.'; }
 updateOffiModeLabel();
 document.getElementById('hideOffi')?.addEventListener('click', () => window.offDeck.hideOffi());
-const petMeta={robot:{name:'Robo',title:'Robo · Tu compañero'},ghost:{name:'Glim',title:'Glim · Tu compañero'},fox:{name:'Foxy',title:'Foxy · Tu compañero'}};
+const petMeta={robot:{name:'Robo',title:'Robo · Tu compañero'},ghost:{name:'Glim',title:'Glim · Tu compañero'},fox:{name:'Foxy',title:'Foxy · Tu compañero'},cat:{name:'Miau',title:'Miau · Tu compañero'},slime:{name:'Blub',title:'Blub · Tu compañero'},dragon:{name:'Drako',title:'Drako · Tu compañero'},penguin:{name:'Polo',title:'Polo · Tu compañero'},frog:{name:'Croac',title:'Croac · Tu compañero'},owl:{name:'Nok',title:'Nok · Tu compañero'}};
 async function chooseOffiPet(type){const selected=await window.offDeck.setOffiPet(type);document.querySelectorAll('.pet-choice').forEach(b=>b.classList.toggle('selected',b.dataset.pet===selected));const preview=document.getElementById('petPreviewSprite');if(preview){preview.className='pet-preview-sprite '+selected;}const meta=petMeta[selected]||petMeta.robot;const name=document.getElementById('petPreviewName');const title=document.getElementById('petNameTitle');if(name)name.textContent=meta.name.toUpperCase();if(title)title.textContent=meta.title;}
 document.querySelectorAll('.pet-choice[data-pet]').forEach(b=>b.addEventListener('click',()=>chooseOffiPet(b.dataset.pet)));
 window.offDeck.getOffiPet().then(chooseOffiPet).catch(()=>chooseOffiPet('robot'));

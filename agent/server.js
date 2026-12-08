@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.9.3';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.10.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -41,6 +41,7 @@ const discord = require('./discord');
 const focus = require('./focus');
 const lights = require('./lights');
 const riot = require('./riot');
+const notifs = require('./notifs');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -155,6 +156,9 @@ discord.load(DATA_DIR);
 focus.load(DATA_DIR);
 lights.load(DATA_DIR);
 riot.load(DATA_DIR);
+notifs.start();
+notifs.on('state', st => broadcast('notifs', st));
+obs.on('clip', c => broadcast('obsclip', c));
 riot.on('state', st => broadcast('tftrank', st));
 riot.on('game', g => offi.onTftGame(g));
 focus.on('state', st => broadcast('focus', st));
@@ -250,7 +254,8 @@ async function runAction(a, depth = 0) {
     const combo = what === 'deaf' ? ((dw && dw.cfg.deafKeys) || 'f14') : ((dw && dw.cfg.muteKeys) || 'f13');
     return sys.command({ cmd: 'keys', vk: sys.parseKeys(combo) });
   }
-  if (a.type === 'obs') return obs.action({ op: a.op === 'scene' ? 'scene' : a.op === 'record' ? 'record' : 'stream', scene: a.scene });
+  if (a.type === 'obs') return obs.action({ op: ['scene', 'record', 'stream', 'clip'].includes(a.op) ? a.op : 'stream', scene: a.scene });
+  if (a.type === 'window') { if (a.op === 'desktop') return sys.command({ cmd: 'keys', vk: sys.parseKeys('win+d') }); if (WIN_OPS.has(a.op)) return sys.command({ cmd: 'winop', op: a.op }); throw new Error('Orden de ventana no válida'); }
   if (a.type === 'webhook') {
     if (!/^https?:\/\//i.test(a.url || '')) throw new Error('Dirección no válida');
     const r = await fetch(a.url, { signal: AbortSignal.timeout(8000) });
@@ -395,7 +400,7 @@ route('POST', '/api/offi/act', async (req, res) => {
 });
 route('POST', '/api/offi', async (req, res) => {
   const body = await readBody(req, 2048);
-  offiState = { ...offiState, mode: body.mode === 'desktop' ? 'desktop' : 'offdeck', visible: body.visible !== false, pet: ['robot','ghost','fox'].includes(body.pet) ? body.pet : (offiState.pet || 'robot') };
+  offiState = { ...offiState, mode: body.mode === 'desktop' ? 'desktop' : 'offdeck', visible: body.visible !== false, pet: ['robot','ghost','fox','cat','slime','dragon','penguin','frog','owl'].includes(body.pet) ? body.pet : (offiState.pet || 'robot') };
   writeJSON(OFFI_FILE, offiState);
   broadcast('offi', offiState);
   send(res, 200, { ok: true, ...offiState });
@@ -411,6 +416,8 @@ route('GET', '/api/stream', (req, res) => {
   w('discord', discord.publicState());
   w('focus', focus.state());
   w('tftrank', riot.state);
+  w('notifs', notifs.state);
+  w('prios', readJSON(path.join(DATA_DIR, 'prios.json'), []));
   if (sys.state.stats) w('stats', sys.state.stats);
   w('media', sys.state.media);
   if (sys.state.vol) w('vol', sys.state.vol);
@@ -545,6 +552,29 @@ route('POST', '/api/lights/config', async (req, res) => {
 }, { localOnly: true });   // el token solo se escribe desde el propio PC
 route('POST', '/api/lights', async (req, res) => {
   try { send(res, 200, await lights.act(await readBody(req, 1024))); } catch (e) { send(res, 400, { error: e.message }); }
+});
+
+// ---------- Prioridades ----------
+route('GET', '/api/prios', (req, res) => send(res, 200, readJSON(path.join(DATA_DIR, 'prios.json'), [])));
+route('PUT', '/api/prios', async (req, res) => {
+  const list = await readBody(req, 256 * 1024);
+  if (!Array.isArray(list)) return send(res, 400, { error: 'Lista no válida' });
+  // Las hechas hace más de 2 días se archivan solas
+  const keep = list.filter(t => !t.done || Date.now() - (t.doneAt || 0) < 2 * 86400e3).slice(0, 200)
+    .map(t => ({ id: +t.id || Date.now(), text: String(t.text || '').slice(0, 120), project: String(t.project || '').slice(0, 30), prio: [1, 2, 3].includes(+t.prio) ? +t.prio : 2, done: !!t.done, doneAt: +t.doneAt || 0, at: +t.at || Date.now() }));
+  writeJSON(path.join(DATA_DIR, 'prios.json'), keep);
+  broadcast('prios', keep);
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/notifs', (req, res) => send(res, 200, notifs.state));
+
+// ---------- Gestor de ventanas ----------
+const WIN_OPS = new Set(['next', 'left', 'right', 'max', 'min', 'center', 'close']);
+route('POST', '/api/window', async (req, res) => {
+  const { op } = await readBody(req, 256);
+  if (op === 'desktop') { await sys.command({ cmd: 'keys', vk: sys.parseKeys('win+d') }); return send(res, 200, { ok: true }); }
+  if (!WIN_OPS.has(op)) return send(res, 400, { error: 'Orden no válida' });
+  send(res, 200, { ok: true, title: (await sys.command({ cmd: 'winop', op })) || '' });
 });
 
 // ---------- Pomodoro ----------

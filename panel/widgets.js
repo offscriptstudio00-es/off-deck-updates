@@ -579,6 +579,37 @@
       },
     },
 
+    // ======================= HOY =======================
+    today: {
+      name: 'Hoy', desc: 'Tu día de un vistazo: tiempo, citas, prioridades y concentración', size: [4, 4], min: [3, 2],
+      fields: [{ key: 'city', label: 'Ciudad para el tiempo (opcional)', type: 'text', placeholder: 'Ej.: Ceuta' }],
+      create(el, cfg, ctx) {
+        el.classList.add('hoy');
+        const st = { weather: null, events: [], prios: [], focus: null, tft: null };
+        const todayKey = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+        const paint = () => {
+          const now = new Date(), h = now.getHours();
+          const hi = h < 6 ? 'Buenas noches' : h < 13 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
+          const w = st.weather, [wi, wt] = w ? wmo(w.now.code, w.now.day) : ['', ''];
+          const ev = st.events.filter(e => e.date === todayKey()).sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+          const pr = st.prios.filter(t => !t.done).sort((a, b) => a.prio - b.prio).slice(0, 3);
+          const f = st.focus && st.focus.stats ? st.focus.stats.today : null;
+          const games = st.tft ? (st.tft.history || []).filter(g => g.at && new Date(g.at).toDateString() === now.toDateString()) : [];
+          el.innerHTML = `<div class="hoy-head"><div><b>${hi}</b><span>${esc(cap(now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })))}</span></div>
+              ${w ? `<div class="hoy-w"><span>${wi}</span><b>${Math.round(w.now.temp)}°</b><small>${esc(wt)}<br>${Math.round(w.days[0].max)}° / ${Math.round(w.days[0].min)}°</small></div>` : ''}</div>
+            <div class="hoy-sec"><h4>📅 Hoy</h4>${ev.length ? ev.slice(0, 3).map(e => `<p>${e.time ? `<em>${esc(e.time)}</em> ` : ''}${esc(e.title)}</p>`).join('') : '<p class="muted">Sin citas</p>'}</div>
+            <div class="hoy-sec"><h4>🎯 Prioridades</h4>${pr.length ? pr.map(t => `<p class="p${t.prio}">${esc(t.text)}${t.project ? ` <em>#${esc(t.project)}</em>` : ''}</p>`).join('') : '<p class="muted">Nada pendiente</p>'}</div>
+            <div class="hoy-foot">${f ? `<span>🍅 ${f.min} min de concentración</span>` : ''}${games.length ? `<span>♟️ ${games.length} partida${games.length > 1 ? 's' : ''} de TFT${games.some(g => g.placement) ? ' · media ' + (games.filter(g => g.placement).reduce((a, g, _, x) => a + g.placement / x.length, 0)).toFixed(1) : ''}</span>` : ''}</div>`;
+        };
+        const offs = [ctx.on('prios', l => { st.prios = l || []; paint(); }), ctx.on('focus', d => { st.focus = d; paint(); }), ctx.on('tftrank', d => { st.tft = d; paint(); }), ctx.on('calendar', () => loadCal())];
+        const loadCal = () => ctx.api('/api/calendar').then(l => { st.events = Array.isArray(l) ? l : []; paint(); }).catch(() => {});
+        const loadW = () => cfg.city ? ctx.api('/api/weather?city=' + encodeURIComponent(cfg.city)).then(w => { st.weather = w; paint(); }).catch(() => {}) : null;
+        loadCal(); loadW(); paint();
+        const id = setInterval(() => { loadW(); paint(); }, 15 * 60000);
+        return { destroy: () => { clearInterval(id); offs.forEach(f => f()); } };
+      },
+    },
+
     // ======================= POMODORO (concentración) =======================
     focus: {
       name: 'Pomodoro', desc: 'Bloques de concentración con estadísticas de la semana', size: [4, 3], min: [2, 2],
@@ -869,12 +900,13 @@
 
   // ---------- editor de botones ----------
   const ACTIONS = [['app', 'Abrir una app'], ['url', 'Abrir una web'], ['path', 'Abrir archivo o carpeta'], ['keys', 'Atajo de teclado'], ['media', 'Música'], ['system', 'Acción del PC'],
-    ['macro', '⚡ Macro (varias acciones seguidas)'], ['audio', 'Cambiar salida de audio'], ['discord', 'Discord'], ['obs', 'OBS'], ['page', 'Ir a una página'], ['webhook', 'Petición web / luces']];
+    ['macro', '⚡ Macro (varias acciones seguidas)'], ['audio', 'Cambiar salida de audio'], ['discord', 'Discord'], ['obs', 'OBS'], ['window', 'Ventanas'], ['page', 'Ir a una página'], ['webhook', 'Petición web / luces']];
   // Pasos que admite una macro (todo lo anterior más esperar)
   const STEP_TYPES = [['app', 'Abrir app'], ['url', 'Abrir web'], ['path', 'Abrir archivo/carpeta'], ['keys', 'Atajo de teclado'], ['media', 'Música'], ['audio', 'Salida de audio'],
-    ['discord', 'Discord'], ['obs', 'OBS'], ['page', 'Ir a página'], ['webhook', 'Petición web / luces'], ['wait', 'Esperar'], ['system', 'Bloquear / suspender']];
+    ['discord', 'Discord'], ['obs', 'OBS'], ['page', 'Ir a página'], ['window', 'Ventanas'], ['webhook', 'Petición web / luces'], ['wait', 'Esperar'], ['system', 'Bloquear / suspender']];
   const DISCORD_OPS = [['mute', 'Silenciar / activar micro'], ['deaf', 'Ensordecer / activar sonido'], ['mute-on', 'Silenciar micro'], ['mute-off', 'Activar micro'], ['deaf-on', 'Ensordecer'], ['deaf-off', 'Activar sonido']];
-  const OBS_OPS = [['scene', 'Cambiar a escena'], ['record', 'Grabar / parar'], ['stream', 'Emitir / parar']];
+  const OBS_OPS = [['scene', 'Cambiar a escena'], ['record', 'Grabar / parar'], ['stream', 'Emitir / parar'], ['clip', 'Guardar clip (últimos segundos)']];
+  const WIN_STEP = [['next', 'Ventana activa al otro monitor'], ['left', 'Ventana a la izquierda'], ['right', 'Ventana a la derecha'], ['max', 'Maximizar ventana'], ['min', 'Minimizar ventana'], ['center', 'Centrar ventana'], ['desktop', 'Mostrar escritorio']];
   const sel = (name, opts, cur) => `<select name="${name}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(cur ?? '') === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   // Campos de un paso simple (sirve para macros y para botones de un solo paso)
   function stepFields(a, data) {
@@ -887,6 +919,7 @@
     if (t === 'system') return sel('op', [['lock', 'Bloquear el PC'], ['sleep', 'Suspender']], a.op);
     if (t === 'audio') return sel('devid', [['', data.outputs ? 'Elige salida…' : 'Cargando…'], ...(data.outputs || []).map(o => [o.id, o.name])], a.devid);
     if (t === 'discord') return sel('op', DISCORD_OPS, a.op);
+    if (t === 'window') return sel('op', WIN_STEP, a.op);
     if (t === 'obs') return sel('op', OBS_OPS, a.op) + `<input name="scene" value="${esc(a.scene || '')}" placeholder="Nombre de la escena">`;
     if (t === 'page') return sel('page', [['', 'Elige página…'], ...data.pages.map(p => [p.id, p.name])], a.page);
     if (t === 'wait') return `<input name="secs" type="number" min="0.2" max="30" step="0.1" value="${esc(a.secs || 1)}"> <small class="muted">segundos</small>`;
@@ -899,7 +932,7 @@
     if (type === 'url' || type === 'webhook') { a.url = v('url'); if (!/^https?:\/\//i.test(a.url)) throw new Error('La dirección debe empezar por http:// o https://'); }
     if (type === 'path') { a.path = v('path').replace(/^"|"$/g, ''); if (!a.path) throw new Error('Escribe la ruta'); }
     if (type === 'keys') { a.keys = v('keys').toLowerCase(); if (!a.keys) throw new Error('Escribe el atajo'); }
-    if (['media', 'system', 'discord', 'obs'].includes(type)) a.op = v('op');
+    if (['media', 'system', 'discord', 'obs', 'window'].includes(type)) a.op = v('op');
     if (type === 'obs') { a.scene = v('scene'); if (a.op === 'scene' && !a.scene) throw new Error('Escribe el nombre de la escena de OBS'); }
     if (type === 'audio') { a.devid = v('devid'); const o = (data.outputs || []).find(z => z.id === a.devid); a.devName = o ? o.name : ''; if (!a.devid) throw new Error('Elige la salida de audio'); }
     if (type === 'page') { a.page = v('page'); const p = data.pages.find(z => z.id === a.page); a.pageName = p ? p.name : ''; if (!a.page) throw new Error('Elige la página'); }
@@ -920,7 +953,8 @@
     if (a.type === 'macro') return `Macro · ${(a.steps || []).length} pasos`;
     if (a.type === 'audio') return 'Salida: ' + (a.devName || '');
     if (a.type === 'discord') return 'Discord · ' + ((DISCORD_OPS.find(x => x[0] === a.op) || [])[1] || '');
-    if (a.type === 'obs') return 'OBS · ' + (a.op === 'scene' ? a.scene : a.op === 'record' ? 'grabar' : 'emitir');
+    if (a.type === 'obs') return 'OBS · ' + (a.op === 'scene' ? a.scene : a.op === 'record' ? 'grabar' : a.op === 'clip' ? 'clip' : 'emitir');
+    if (a.type === 'window') return (WIN_STEP.find(x => x[0] === a.op) || [])[1] || 'Ventana';
     if (a.type === 'page') return 'Página: ' + (a.pageName || '');
     if (a.type === 'webhook') return (a.url || '').replace(/^https?:\/\//, '').slice(0, 30);
     if (a.type === 'wait') return `Esperar ${a.secs} s`;
@@ -1061,7 +1095,7 @@
           };
           act.onchange = e => { if (e.target.name === 'stype') { sync(); const li = e.target.closest('li'); steps[+li.dataset.i] = { type: e.target.value }; paintSteps(); } };
           repaint = paintSteps; paintSteps();
-        } else if (['audio', 'discord', 'obs', 'page', 'webhook'].includes(type)) {
+        } else if (['audio', 'discord', 'obs', 'window', 'page', 'webhook'].includes(type)) {
           const one = () => { act.innerHTML = `<div class="st-val">${stepFields(b.action.type === type ? b.action : { type }, data)}</div>`; };
           repaint = one; one();
         }
@@ -1090,7 +1124,7 @@
             act.querySelectorAll('.steps > li').forEach(li => { steps[+li.dataset.i] = readStep(li.querySelector('[name=stype]').value, li, data); });
             if (!steps.length) return ctx.toast('Añade al menos un paso');
             action.steps = steps.slice(0, 20);
-          } else if (['audio', 'discord', 'obs', 'page', 'webhook'].includes(type)) Object.assign(action, readStep(type, act, data));
+          } else if (['audio', 'discord', 'obs', 'window', 'page', 'webhook'].includes(type)) Object.assign(action, readStep(type, act, data));
         } catch (err) { return ctx.toast(err.message); }
         if (el.visual.value === 'photo' && !b.image) return ctx.toast('Elige una foto o cambia la imagen a Emoji');
         const nb = {
