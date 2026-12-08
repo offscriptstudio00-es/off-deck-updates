@@ -1,5 +1,9 @@
 # Off Deck — novedades
 
+## 1.9.2
+- **Rango TFT con el cliente nuevo**: Off Deck ya busca también el cliente propio de TFT (no solo el de League): mira los programas abiertos, la carpeta de cada ejecutable y todas las carpetas de Riot Games en las unidades C:, D:, E: y F:. Si aun así no conecta, el widget tiene un botón **"¿Lo tienes abierto y no sale?"** que enseña lo que ha encontrado.
+- **Códigos del Set 19**: lee el formato nuevo de 3 cifras. Riot aún no ha publicado la tabla de códigos del Set 19, así que Off Deck intenta leerla del cliente de TFT abierto. Si no puede, te pregunta una sola vez qué campeón es cada código nuevo y lo recuerda, de modo que los siguientes códigos se importan solos. Cuando CommunityDragon publique la tabla oficial, se usará automáticamente.
+
 ## 1.9.1
 - **Cambiar el tamaño desde cualquier lado**: en modo edición los widgets tienen tiradores arriba, abajo, a la izquierda, a la derecha y en las dos esquinas de abajo. Los widgets pegados al borde inferior se pueden estirar hacia arriba.
 - **Barra de edición movible**: el botón ⇅ la pasa arriba o abajo y se recuerda. Mientras arrastras un widget, la barra se vuelve casi transparente para no estorbar.

@@ -992,3 +992,6 @@ body.editing .w-rs { display: block; }
 .toolbar.top { bottom: auto; top: 16px; }
 body.w-dragging .toolbar { opacity: .12; pointer-events: none; transition: opacity .15s; }
 body:has(.toolbar.top:not([hidden])) .toast { top: auto; bottom: 24px; }
+.tc-teach-row { display: flex !important; flex-direction: row !important; align-items: center; gap: 10px; }
+.tc-teach-row > span { width: 24px; height: 24px; border-radius: 50%; background: rgba(127,127,127,.2); display: grid; place-items: center; font-size: 12px; flex: none; }
+.tc-teach-row select { flex: 1; } .tc-teach-row.known b { font-weight: 500; color: var(--muted); }
