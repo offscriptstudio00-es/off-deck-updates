@@ -1,0 +1,204 @@
+// Off Deck — datos de TFT (campeones, sinergias y objetos) desde CommunityDragon
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+// "latest" = versión del juego en servidores normales; "pbe" = servidor de pruebas (a veces va por delante)
+const SOURCES = { latest: 'https://raw.communitydragon.org/latest/cdragon/tft/es_es.json', pbe: 'https://raw.communitydragon.org/pbe/cdragon/tft/es_es.json' };
+const assetsFor = src => `https://raw.communitydragon.org/${src}/game/`;
+let ASSETS = assetsFor('latest');
+const FORMAT = 4;          // si cambia, se vuelven a descargar los datos
+const BASE_ITEMS = ['TFT_Item_BFSword', 'TFT_Item_RecurveBow', 'TFT_Item_NeedlesslyLargeRod', 'TFT_Item_TearOfTheGoddess',
+  'TFT_Item_ChainVest', 'TFT_Item_NegatronCloak', 'TFT_Item_GiantsBelt', 'TFT_Item_SparringGloves', 'TFT_Item_Spatula', 'TFT_Item_FryingPan'];
+
+const icon = p => p ? ASSETS + String(p).toLowerCase().replace(/\.(tex|dds)$/, '.png') : null;
+const clean = s => String(s || '').replace(/<[^>]+>/g, '').replace(/@[^@]+@/g, '?').trim();
+
+// Número de set "real" de una lista de campeones, mirando sus rutas e ids (TFT_Set19, tft19_, DA_19_…)
+function tagNumber(champs) {
+  const counts = {};
+  for (const c of champs || []) {
+    const txt = [c.apiName, c.squareIcon, c.tileIcon, c.icon].join(' ');
+    const m = txt.match(/TFT_?Set(\d{1,2})/i) || txt.match(/\bTFT(\d{1,2})_/i) || txt.match(/\bDA_(\d{1,2})_/i) || txt.match(/[a-z](\d{2})\b/i);
+    if (m) counts[m[1]] = (counts[m[1]] || 0) + 1;
+  }
+  let best = 0, bestN = 0;
+  for (const [k, n] of Object.entries(counts)) if (n > bestN) { best = +k; bestN = n; }
+  return best;
+}
+
+function listSets(raw, src) {
+  const arr = Array.isArray(raw.setData) ? raw.setData : Object.entries(raw.sets || {}).map(([k, v]) => ({ number: +k, ...v }));
+  return arr.map((s, i) => ({
+    key: src + ':' + i, src, number: s.number, name: s.name || '', mutator: s.mutator || '',
+    champions: (s.champions || []).filter(c => Array.isArray(c.traits) && c.traits.length).length,
+    tag: tagNumber(s.champions), raw: s,
+  })).filter(s => s.champions >= 15 && !/tutorial|pve|test|choncc|arena|turbo|pairs|event|carousel|macao/i.test(s.name + ' ' + s.mutator));
+}
+
+function chooseSet(sets, wanted) {
+  if (wanted) {
+    const w = sets.find(s => s.key === String(wanted.key) && s.mutator === wanted.mutator) || sets.find(s => s.mutator && s.mutator === wanted.mutator);
+    if (w) return w;
+  }
+  // El más reciente: mayor número de set en sus campeones; a igualdad, el modo normal (mutador "TFTSetNN") y con más campeones
+  return sets.slice().sort((a, b) =>
+    (Math.max(b.tag, b.number || 0) - Math.max(a.tag, a.number || 0)) ||
+    ((/^TFTSet\d+$/i.test(b.mutator) ? 1 : 0) - (/^TFTSet\d+$/i.test(a.mutator) ? 1 : 0)) ||
+    ((SRC_RANK[b.src] || 0) - (SRC_RANK[a.src] || 0)) ||
+    (b.champions - a.champions))[0] || null;
+}
+
+function slim(raw, set) {
+  ASSETS = assetsFor(set.src);
+  const n = Math.max(set.tag, set.number || 0);
+  const seen = new Set();
+  const champions = set.raw.champions
+    .filter(c => c.apiName && c.name && Array.isArray(c.traits) && c.traits.length && c.cost >= 1 && c.cost <= 8)
+    .filter(c => !seen.has(c.apiName) && seen.add(c.apiName))
+    .map(c => ({ id: c.apiName, name: c.name, cost: c.cost, traits: c.traits, icon: icon(c.squareIcon || c.tileIcon || c.icon) }))
+    .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'es'));
+  const usedTraits = new Set(champions.flatMap(c => c.traits));
+  const traits = (set.raw.traits || [])
+    .filter(t => t.name && usedTraits.has(t.name))
+    .map(t => ({ id: t.apiName, name: t.name, icon: icon(t.icon),
+      effects: (t.effects || []).map(e => ({ min: e.minUnits, style: e.style })).filter(e => e.min > 0) }));
+  const traitIds = new Set(traits.map(t => t.id));
+  const items = (raw.items || [])
+    .filter(i => i.apiName && i.name && i.icon && !/@|tutorial|debug|grant|consumable/i.test(i.apiName + i.name))
+    .map(i => {
+      const a = i.apiName;
+      let kind = null;
+      if (BASE_ITEMS.includes(a)) kind = 'base';
+      else if (/Emblem/i.test(a)) kind = 'emblem';
+      else if (/Radiant/i.test(a)) kind = 'radiant';
+      else if (/Artifact/i.test(a)) kind = 'artifact';
+      else if (Array.isArray(i.composition) && i.composition.length === 2 && /^TFT_Item_/.test(a)) kind = 'full';
+      else if (new RegExp(`^(TFT|DA_?)${n}_`, 'i').test(a) && /Item/i.test(a)) kind = 'set';
+      if (!kind) return null;
+      return { id: a, name: clean(i.name), icon: icon(i.icon), kind, traits: i.associatedTraits || [] };
+    })
+    .filter(Boolean)
+    // Emblemas: solo los de sinergias de este set
+    .filter(i => i.kind !== 'emblem' || i.traits.some(t => traitIds.has(t)));
+  return { champions, traits, items, set: n, source: set.src,
+    setName: (set.name && !/^set\d+$/i.test(set.name) ? `Set ${n} · ${set.name}` : `Set ${n}`) + (set.src === 'pbe' ? ' (PBE)' : '') };
+}
+
+// A igualdad de set, mejor CommunityDragon (datos completos) que Data Dragon
+const SRC_RANK = { latest: 3, pbe: 2, ddragon: 1 };
+
+// ---------- Data Dragon (datos oficiales de Riot): llega antes cuando sale un set nuevo ----------
+const DD = 'https://ddragon.leagueoflegends.com';
+const DD_STYLE = { bronze: 1, silver: 3, gold: 5, chromatic: 6, prismatic: 6, unique: 4 };
+const ddTag = id => {
+  const m = String(id).match(/^(?:TFT|DA_?)(\d{1,2})_/i) || String(id).match(/^DA_[A-Za-z]+?(\d{1,2})(?:_|$)/) || String(id).match(/(\d{1,2})(?:_[A-Za-z]+)?$/);
+  return m ? +m[1] : 0;
+};
+async function fromDDragon(dataDir, refresh) {
+  const file = n => path.join(dataDir, `tft-dd-${n}.json`);
+  let v = null, files = {};
+  const haveCache = ['champion', 'trait', 'item'].every(n => fs.existsSync(file(n)));
+  const readCache = () => { for (const n of ['champion', 'trait', 'item']) files[n] = JSON.parse(fs.readFileSync(file(n), 'utf8')); };
+  try {
+    if (haveCache && !refresh) readCache();
+    else {
+      v = (await (await fetch(`${DD}/api/versions.json`, { signal: AbortSignal.timeout(15000) })).json())[0];
+      for (const n of ['champion', 'trait', 'item']) {
+        const r = await fetch(`${DD}/cdn/${v}/data/es_ES/tft-${n}.json`, { signal: AbortSignal.timeout(30000) });
+        if (!r.ok) throw new Error(`tft-${n}.json: ${r.status}`);
+        files[n] = await r.json();
+        files[n].__v = v;
+      }
+      for (const n of ['champion', 'trait', 'item']) fs.writeFileSync(file(n), JSON.stringify(files[n]));
+    }
+  } catch (e) {
+    console.error('  TFT (Data Dragon): no pude descargar (' + e.message + ')');
+    if (!haveCache) return null;
+    try { readCache(); } catch { return null; }
+  }
+  v = files.champion.__v || files.champion.version;
+  const img = (group, full) => full ? `${DD}/cdn/${v}/img/${group}/${full}` : null;
+  const champsAll = Object.entries(files.champion.data || {}).map(([k, c]) => ({ ...c, id: c.id || k.split('/').pop() }));
+  // Set = el número que más se repite entre los campeones
+  const cnt = {};
+  for (const c of champsAll) { const t = ddTag(c.id); if (t) cnt[t] = (cnt[t] || 0) + 1; }
+  const n = +Object.keys(cnt).filter(k => cnt[k] >= 20).sort((a, b) => b - a)[0] || 0;
+  if (!n) return null;
+  const traitsAll = Object.entries(files.trait.data || {}).map(([k, t]) => ({ ...t, id: t.id || k.split('/').pop() }));
+  const traitName = {};
+  for (const t of traitsAll) traitName[t.id] = t.name;
+  const toName = x => typeof x === 'string' ? (traitName[x] || x) : (x && (x.name || traitName[x.id])) || null;
+  const champions = champsAll
+    .filter(c => ddTag(c.id) === n && c.name && (c.tier || c.cost) >= 1 && (c.tier || c.cost) <= 8)
+    .map(c => ({ id: c.id, name: c.name, cost: c.tier || c.cost, traits: (c.traits || []).map(toName).filter(Boolean), icon: img('tft-champion', c.image && c.image.full) }))
+    .sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name, 'es'));
+  const used = new Set(champions.flatMap(c => c.traits));
+  const traits = traitsAll
+    .filter(t => ddTag(t.id) === n || used.has(t.name))
+    .map(t => ({ id: t.id, name: t.name, icon: img('tft-trait', t.image && t.image.full),
+      effects: (t.sets || t.effects || []).map(e => ({ min: e.min != null ? e.min : e.minUnits, style: typeof e.style === 'string' ? (DD_STYLE[e.style] || 1) : e.style })).filter(e => e.min > 0) }));
+  const items = Object.entries(files.item.data || {}).map(([k, i]) => ({ ...i, id: i.id || k.split('/').pop() }))
+    .filter(i => i.name && i.image && !/tutorial|debug|grant|consumable/i.test(i.id))
+    .map(i => {
+      const a = i.id;
+      let kind = null;
+      if (BASE_ITEMS.includes(a)) kind = 'base';
+      else if (/Emblem/i.test(a)) kind = ddTag(a) === n || /^TFT_Item_/.test(a) ? 'emblem' : null;
+      else if (/Radiant/i.test(a)) kind = 'radiant';
+      else if (/Artifact/i.test(a)) kind = 'artifact';
+      else if (/^TFT_Item_/.test(a) && !/Augment|Component|Consumable/i.test(a)) kind = 'full';
+      else if (ddTag(a) === n && /Item/i.test(a)) kind = 'set';
+      return kind ? { id: a, name: clean(i.name), icon: img('tft-item', i.image.full), kind, traits: [] } : null;
+    }).filter(Boolean);
+  return { champions, traits, items, set: n, source: 'ddragon', noTraits: !used.size,
+    setName: `Set ${n} (datos oficiales de Riot)` };
+}
+
+let memo = null;
+async function download(dataDir, src) {
+  const file = path.join(dataDir, `tft-raw-${src}.json`);
+  try {
+    const r = await fetch(SOURCES[src], { signal: AbortSignal.timeout(90000) });
+    if (!r.ok) throw new Error('CommunityDragon no responde (' + r.status + ')');
+    const text = await r.text();
+    const raw = JSON.parse(text);
+    fs.writeFileSync(file, text);
+    return raw;
+  } catch (e) {
+    console.error(`  TFT (${src}): no pude descargar (${e.message})`);
+    try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+  }
+}
+
+async function get(dataDir, opts = {}) {
+  const file = path.join(dataDir, 'tft.json');
+  if (!memo) { try { memo = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {} }
+  const stale = !memo || memo.v !== FORMAT || Date.now() - Date.parse(memo.fetched) > 3 * 86400e3;
+  if (memo && !stale && !opts.refresh && !opts.choose && !opts.auto) return memo;
+
+  const raws = {};
+  for (const src of Object.keys(SOURCES)) {
+    const cached = path.join(dataDir, `tft-raw-${src}.json`);
+    if (opts.refresh || stale || !fs.existsSync(cached)) raws[src] = await download(dataDir, src);
+    else { try { raws[src] = JSON.parse(fs.readFileSync(cached, 'utf8')); } catch { raws[src] = null; } }
+  }
+  try { fs.unlinkSync(path.join(dataDir, 'tft-raw.json')); } catch {}       // archivo de la versión anterior
+  const sets = Object.entries(raws).filter(([, r]) => r).flatMap(([src, r]) => listSets(r, src));
+  const dd = await fromDDragon(dataDir, opts.refresh || stale);
+  if (dd) sets.push({ key: 'ddragon', src: 'ddragon', number: dd.set, tag: dd.set, name: '', mutator: 'DataDragon', champions: dd.champions.length });
+  if (!sets.length) { if (memo) return memo; throw new Error('No pude descargar los datos de TFT'); }
+
+  const set = chooseSet(sets, opts.choose || (!opts.auto && memo && memo.manual ? memo.chosen : null));
+  memo = {
+    v: FORMAT, fetched: new Date().toISOString(), ...(set.src === 'ddragon' ? dd : slim(raws[set.src], set)),
+    chosen: { key: set.key, mutator: set.mutator }, manual: !!(opts.choose || (!opts.auto && memo && memo.manual)),
+    sets: sets.sort((a, b) => Math.max(b.tag, b.number || 0) - Math.max(a.tag, a.number || 0))
+      .map(s => ({ key: s.key, mutator: s.mutator, label: `Set ${Math.max(s.tag, s.number || 0)}${s.name && !/^set\d+$/i.test(s.name) ? ' · ' + s.name : ''} · ${s.src === 'pbe' ? 'PBE' : s.src === 'ddragon' ? 'datos oficiales de Riot' : 'servidores normales'}${s.src === 'ddragon' ? '' : ' (' + s.mutator + ')'} · ${s.champions} campeones` })),
+  };
+  fs.writeFileSync(file, JSON.stringify(memo));
+  console.log(`  TFT: usando ${memo.setName} (${memo.champions.length} campeones).`);
+  return memo;
+}
+
+module.exports = { get };

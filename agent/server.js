@@ -1,0 +1,653 @@
+// Off Deck — agente del PC
+// Sin dependencias: solo Node.js (v20 o superior).
+// Sirve el panel a la tablet, guarda la configuración y empuja datos en tiempo real.
+
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+
+const VERSION = '1.6.0';   // se sincroniza con package.json: npm run sync-version
+const ROOT = path.join(__dirname, '..');
+const PANEL_DIR = path.join(ROOT, 'panel');
+const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
+const F = {
+  config: path.join(DATA_DIR, 'config.json'),
+  layout: path.join(DATA_DIR, 'layout.json'),
+  calendar: path.join(DATA_DIR, 'calendar.json'),
+  notes: path.join(DATA_DIR, 'notes.json'),
+  log: path.join(DATA_DIR, 'agent.log'),
+  wifiTarget: path.join(DATA_DIR, 'wifi-target.json'),
+  icons: path.join(DATA_DIR, 'icons'),
+  images: path.join(DATA_DIR, 'images'),
+};
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+// Si arranca en segundo plano (sin ventana), los mensajes van a data/agent.log
+if (!process.stdout.isTTY) {
+  const log = fs.createWriteStream(F.log, { flags: 'a' });
+  const write = (...a) => log.write(`[${new Date().toLocaleString('es-ES')}] ${a.join(' ')}\n`);
+  console.log = write; console.error = write;
+}
+
+const sys = require('./system');
+const online = require('./online');
+const obs = require('./obs');
+const tft = require('./tft');
+const offi = require('./offi');
+
+// ---------- datos en disco ----------
+function readJSON(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+function writeJSON(file, value) {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
+  fs.renameSync(tmp, file);
+}
+const uid = () => crypto.randomBytes(6).toString('hex');
+
+const config = readJSON(F.config, {});
+if (!config.port) config.port = 7420;
+if (!Array.isArray(config.tokens)) config.tokens = [];
+for (const t of config.tokens) if (!t.id) t.id = uid();
+writeJSON(F.config, config);
+obs.configure(config.obs || {});
+
+let pin = newPin(), failedPins = 0;
+// Códigos de un solo uso para emparejar escaneando un QR (caducan a los 10 minutos)
+const pairCodes = new Map();   // código → caduca (ms)
+function newPairCode() {
+  const now = Date.now();
+  for (const [c, exp] of pairCodes) if (exp < now) pairCodes.delete(c);
+  const code = crypto.randomBytes(12).toString('base64url');
+  pairCodes.set(code, now + 10 * 60 * 1000);
+  return code;
+}
+function takePairCode(code) {
+  const exp = pairCodes.get(code);
+  if (!exp) return false;
+  pairCodes.delete(code);
+  return exp >= Date.now();
+}
+let qrLib = null;
+function qrSvg(text) {
+  qrLib = qrLib || require('./vendor/qrcode.js');
+  const qr = qrLib(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), q = 4, size = n + q * 2;
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+}
+function newPin() { return String(crypto.randomInt(0, 1000000)).padStart(6, '0'); }
+
+// ---------- seguridad ----------
+function isLocal(req) {
+  const a = req.socket.remoteAddress || '';
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';   // este PC o la tablet por USB
+}
+function tokenFrom(req, url) {
+  const h = req.headers['authorization'] || '';
+  return h.startsWith('Bearer ') ? h.slice(7) : (url.searchParams.get('k') || '');
+}
+function safeEqual(a, b) {
+  const A = Buffer.from(String(a)), B = Buffer.from(String(b));
+  return A.length === B.length && crypto.timingSafeEqual(A, B);
+}
+function isAuthorized(req, url) {
+  if (isLocal(req)) return true;
+  const t = tokenFrom(req, url);
+  return !!t && config.tokens.some(x => safeEqual(x.token, t));
+}
+
+// ---------- HTTP ----------
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json', '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+};
+function send(res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
+  res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...extra });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+function readBody(req, limit = 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('Demasiado grande')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+function serveFile(res, file, cache = 'no-store') {
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) return send(res, 404, { error: 'No existe' });
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': cache });
+    fs.createReadStream(file).pipe(res);
+  });
+}
+function serveStatic(res, urlPath) {
+  const rel = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath);
+  const file = path.normalize(path.join(PANEL_DIR, rel));
+  if (!file.startsWith(PANEL_DIR + path.sep)) return send(res, 403, { error: 'Prohibido' });
+  serveFile(res, file);
+}
+
+// ---------- tiempo real (SSE) ----------
+const clients = new Set();
+const OFFI_FILE = path.join(DATA_DIR, 'offi-settings.json');
+let offiState = { mode: 'offdeck', visible: true, pet: 'robot', ...readJSON(OFFI_FILE, {}) };
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) {
+    try { if (!res.destroyed && !res.writableEnded) res.write(msg); else clients.delete(res); }
+    catch { clients.delete(res); }
+  }
+}
+setInterval(() => broadcast('ping', { t: Date.now() }), 10000);
+offi.load(DATA_DIR);
+offi.on('state', st => broadcast('offi-life', st));
+offi.on('react', r => broadcast('offi-react', r));
+sys.on('stats', s => { broadcast('stats', s); offi.onStats(s); });
+sys.on('media', m => { broadcast('media', m); offi.onMedia(m); });
+sys.on('vol', v => broadcast('vol', v));
+sys.on('mic', v => broadcast('mic', v));
+sys.on('fg', v => broadcast('fg', v));
+online.on('net', n => broadcast('net', n));
+obs.on('obs', o => broadcast('obs', o));
+
+// ---------- fotos ----------
+const IMG_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+const photoCache = new Map();
+function defaultPhotoFolder() {
+  const candidates = [path.join(os.homedir(), 'Pictures'), path.join(os.homedir(), 'OneDrive', 'Imágenes'), path.join(os.homedir(), 'OneDrive', 'Pictures')];
+  return candidates.find(p => fs.existsSync(p)) || candidates[0];
+}
+function listPhotos(folder) {
+  const hit = photoCache.get(folder);
+  if (hit && Date.now() - hit.at < 5 * 60000) return hit.list;
+  const list = [];
+  (function walk(dir, depth) {
+    if (depth > 4 || list.length >= 3000) return;
+    let entries; try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith('.')) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full, depth + 1);
+      else if (IMG_EXT.has(path.extname(e.name).toLowerCase())) list.push(full);
+    }
+  })(folder, 0);
+  photoCache.set(folder, { at: Date.now(), list });
+  return list;
+}
+function widgetById(id, display = '') {
+  const file = display && /^[a-zA-Z0-9_-]{1,32}$/.test(display) ? path.join(DATA_DIR, `layout-display-${display}.json`) : F.layout;
+  const l = readJSON(file, null);
+  if (!l) return null;
+  const all = Array.isArray(l.pages) ? l.pages.flatMap(p => p.widgets || []) : (l.widgets || []);
+  return all.find(w => w.id === id) || null;
+}
+function photoFolderFor(id, display = '') {
+  const w = widgetById(id, display);
+  return (w && w.cfg && w.cfg.folder) ? w.cfg.folder : defaultPhotoFolder();
+}
+
+// ---------- acciones de botones ----------
+async function runAction(a) {
+  if (!a || !a.type) throw new Error('Botón sin acción');
+  if (a.type === 'keys') return sys.command({ cmd: 'keys', vk: sys.parseKeys(a.keys) });
+  if (a.type === 'media') return sys.command({ cmd: 'media', op: a.op });
+  if (a.type === 'system') return sys.system(a.op);
+  // Apps y programas: si ya están abiertos, traerlos al frente (o minimizarlos si ya están delante)
+  if (a.type === 'app' || (a.type === 'path' && /\.(exe|lnk)$/i.test(a.path || ''))) {
+    const names = windowNames(a);
+    try {
+      const r = await sys.command({ cmd: 'window', names });
+      if (r === 'focused' || r === 'minimized') { console.log(`  ${a.appName || a.path}: ${r === 'focused' ? 'al frente' : 'minimizada'}`); return; }
+    } catch (e) { console.error('  No pude buscar la ventana:', e.message); }
+  }
+  return sys.open(a);
+}
+
+// Posibles nombres del proceso de una app, para encontrar su ventana
+function windowNames(a) {
+  const names = new Set();
+  if (a.appName) names.add(a.appName);
+  if (a.type === 'app' && a.appId) {
+    const id = a.appId.split('!')[0];                                   // 5319275A.WhatsAppDesktop_cv1g… → WhatsAppDesktop
+    const last = id.replace(/_[a-z0-9]+$/i, '').split(/[.\\]/).filter(Boolean).pop();
+    if (last && !/^\{/.test(last) && !/^(app|exe)$/i.test(last)) names.add(last.replace(/\.exe$/i, ''));
+  }
+  if (a.type === 'path') names.add(path.win32.basename(a.path).replace(/\.(exe|lnk)$/i, ''));
+  return [...names];
+}
+
+// ---------- rutas ----------
+const routes = [];
+const route = (method, pattern, fn, opts = {}) => routes.push({ method, pattern, fn, ...opts });
+
+route('GET', '/api/info', (req, res, url) => send(res, 200, {
+  name: 'Off Deck', version: VERSION, pc: os.hostname(), authorized: isAuthorized(req, url), local: isLocal(req),
+}), { open: true });
+
+route('POST', '/api/pair', async (req, res) => {
+  const body = await readBody(req);
+  const byCode = body.code && takePairCode(String(body.code));
+  if (body.code && !byCode) return send(res, 401, { error: 'El código QR ha caducado. Genera otro en el PC.' });
+  if (!byCode && String(body.pin || '') !== pin) {
+    if (++failedPins >= 5) { pin = newPin(); failedPins = 0; console.log(`  Demasiados intentos fallidos. Nuevo PIN: ${pin}`); }
+    return send(res, 401, { error: 'PIN incorrecto' });
+  }
+  const token = crypto.randomBytes(24).toString('hex');
+  const name = String(body.device || 'Dispositivo').slice(0, 60);
+  config.tokens.push({ id: uid(), token, name, created: new Date().toISOString() });
+  writeJSON(F.config, config);
+  if (!byCode) { pin = newPin(); failedPins = 0; }
+  broadcast('paired', { name }); offi.onPaired(name);
+  console.log(`\n  ✔ Emparejado: ${name}\n  Nuevo PIN para otro dispositivo: ${pin}\n`);
+  send(res, 200, { token });
+}, { open: true });
+
+// Solo desde este PC: PIN, direcciones y dispositivos emparejados
+route('GET', '/api/pc', (req, res) => send(res, 200, {
+  pin, port: config.port, version: VERSION, pc: os.hostname(),
+  urls: lanAddresses().map(ip => `http://${ip}:${config.port}`),
+  devices: config.tokens.map(t => ({ id: t.id, name: t.name, created: t.created })),
+  helper: sys.state.helper,
+}), { localOnly: true });
+// QR de emparejamiento: lleva la dirección del PC y un código de un solo uso
+route('GET', '/api/pair/qr', (req, res, url) => {
+  const ips = lanAddresses();
+  const ip = ips.includes(url.searchParams.get('ip')) ? url.searchParams.get('ip') : ips[0];
+  if (!ip) return send(res, 503, { error: 'Este PC no está conectado a ninguna red' });
+  const code = newPairCode();
+  const link = `http://${ip}:${config.port}/?pair=${code}`;
+  send(res, 200, { url: link, ip, ips, svg: qrSvg(link), expires: pairCodes.get(code) });
+}, { localOnly: true });
+route('DELETE', /^\/api\/devices\/(\w+)$/, (req, res, url, m) => {
+  config.tokens = config.tokens.filter(t => t.id !== m[1]);
+  writeJSON(F.config, config);
+  send(res, 200, { ok: true });
+}, { localOnly: true });
+
+// Otra copia más nueva de Off Deck pide paso: esta se cierra (y si va en bucle, vuelve con el código nuevo)
+route('POST', '/api/restart', (req, res) => { send(res, 200, { ok: true }); setTimeout(() => process.exit(75), 200); }, { localOnly: true });
+
+function layoutFileFor(url) {
+  const display = url.searchParams.get('display');
+  // Sin parámetro se conserva el diseño compartido usado por el cliente WiFi.
+  if (!display) return F.layout;
+  if (!/^[a-zA-Z0-9_-]{1,32}$/.test(display)) return null;
+  return path.join(DATA_DIR, `layout-display-${display}.json`);
+}
+route('GET', '/api/layout', (req, res, url) => {
+  const file = layoutFileFor(url);
+  if (!file) return send(res, 400, { error: 'Identificador de pantalla no válido' });
+  if (!fs.existsSync(file)) {
+    const base = readJSON(F.layout, null);
+    if (base) writeJSON(file, JSON.parse(JSON.stringify(base)));
+  }
+  send(res, 200, readJSON(file, null));
+});
+// Cada pantalla Windows mantiene su propio archivo y su propia revisión; el panel WiFi
+// sin parámetro continúa usando el diseño compartido original.
+route('PUT', '/api/layout', async (req, res, url) => {
+  const file = layoutFileFor(url);
+  if (!file) return send(res, 400, { error: 'Identificador de pantalla no válido' });
+  const body = await readBody(req);
+  if (!body || (!Array.isArray(body.widgets) && !Array.isArray(body.pages))) return send(res, 400, { error: 'Diseño no válido' });
+  const current = readJSON(file, null);
+  const curRev = (current && current.rev) || 0;
+  if (url.searchParams.has('rev') && +url.searchParams.get('rev') !== curRev) return send(res, 409, current);
+  body.rev = curRev + 1;
+  writeJSON(file, body);
+  const display = url.searchParams.get('display') || '';
+  const from = url.searchParams.get('c') || '';
+  broadcast('layout', { from, rev: body.rev, display });
+  // El cliente WiFi no tiene un ID de monitor Windows. Para que siga los cambios
+  // del dashboard de escritorio, mantenemos una copia compartida del último diseño guardado.
+  if (display) {
+    writeJSON(F.wifiTarget, { display });
+    const wifiLayout = { ...body, rev: ((readJSON(F.layout, {}) || {}).rev || 0) + 1 };
+    writeJSON(F.layout, wifiLayout);
+    broadcast('layout', { from, rev: wifiLayout.rev, display: '', wifi: true, sourceDisplay: display });
+  } else {
+    // Si hay un dashboard Windows asociado, los cambios hechos desde la tablet
+    // también vuelven a esa pantalla. Así la sincronización WiFi es bidireccional.
+    const target = readJSON(F.wifiTarget, null)?.display;
+    if (target && /^[a-zA-Z0-9_-]{1,32}$/.test(target)) {
+      const targetFile = path.join(DATA_DIR, `layout-display-${target}.json`);
+      const targetRev = ((readJSON(targetFile, {}) || {}).rev || 0) + 1;
+      writeJSON(targetFile, { ...body, rev: targetRev });
+      broadcast('layout', { from, rev: targetRev, display: target, wifi: true });
+    }
+  }
+  send(res, 200, { ok: true, rev: body.rev });
+});
+
+route('GET', '/api/offi', (req, res) => send(res, 200, { ...offiState, life: offi.state() }));
+route('POST', '/api/offi/act', async (req, res) => {
+  const body = await readBody(req, 1024);
+  try { send(res, 200, offi.act(String(body.action || ''), body.name)); }
+  catch (e) { send(res, 400, { error: e.message }); }
+});
+route('POST', '/api/offi', async (req, res) => {
+  const body = await readBody(req, 2048);
+  offiState = { ...offiState, mode: body.mode === 'desktop' ? 'desktop' : 'offdeck', visible: body.visible !== false, pet: ['robot','ghost','fox'].includes(body.pet) ? body.pet : (offiState.pet || 'robot') };
+  writeJSON(OFFI_FILE, offiState);
+  broadcast('offi', offiState);
+  send(res, 200, { ok: true, ...offiState });
+});
+
+route('GET', '/api/stream', (req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-store, must-revalidate', 'Connection': 'keep-alive', 'Keep-Alive': 'timeout=60', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders?.();
+  const w = (e, d) => { if (!res.destroyed && !res.writableEnded) res.write(`event: ${e}\ndata: ${JSON.stringify(d)}\n\n`); };
+  w('hello', { pc: os.hostname(), version: VERSION });
+  w('offi', offiState);
+  w('offi-life', offi.state());
+  if (sys.state.stats) w('stats', sys.state.stats);
+  w('media', sys.state.media);
+  if (sys.state.vol) w('vol', sys.state.vol);
+  if (sys.state.mic) w('mic', sys.state.mic);
+  if (sys.state.fg) w('fg', sys.state.fg);
+  w('net', online.state);
+  w('obs', obs.state);
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+});
+
+route('POST', '/api/media', async (req, res) => {
+  const { op } = await readBody(req);
+  if (!['next', 'prev', 'toggle'].includes(op)) return send(res, 400, { error: 'Orden no válida' });
+  await sys.command({ cmd: 'media', op });
+  send(res, 200, { ok: true });
+});
+route('POST', '/api/volume', async (req, res) => {
+  const b = await readBody(req);
+  if (b.mute) await sys.command({ cmd: 'mute' });
+  else if (typeof b.level === 'number') await sys.setVolume(b.level);
+  else return send(res, 400, { error: 'Falta el nivel' });
+  send(res, 200, { ok: true });
+});
+
+// Solo se ejecutan botones guardados en el diseño (no acciones arbitrarias)
+route('POST', '/api/action', async (req, res) => {
+  const { widget, index } = await readBody(req);
+  const w = widgetById(widget);
+  const b = w && w.cfg && Array.isArray(w.cfg.buttons) ? w.cfg.buttons[index] : null;
+  if (!b) return send(res, 404, { error: 'Ese botón ya no existe' });
+  await runAction(b.action);
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/apps', async (req, res) => send(res, 200, await sys.listApps()));
+route('POST', '/api/mic', async (req, res) => { await sys.command({ cmd: 'micmute' }); send(res, 200, { ok: true }); });
+
+// Iconos de apps / archivos
+route('GET', '/api/appicon', async (req, res, url) => {
+  const target = url.searchParams.get('id') || '';
+  if (!target || /["<>|\r\n]/.test(target)) return send(res, 400, { error: 'Falta la app' });
+  try { serveFile(res, await sys.appIcon(target, F.icons), 'private, max-age=604800'); }
+  catch (e) { send(res, 404, { error: e.message }); }
+});
+
+// Imágenes subidas desde la tablet (para los botones)
+route('POST', '/api/images', async (req, res) => {
+  const { data } = await readBody(req, 2 * 1024 * 1024);
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(data || '');
+  if (!m) return send(res, 400, { error: 'Imagen no válida' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 1024 * 1024) return send(res, 400, { error: 'Imagen demasiado grande' });
+  fs.mkdirSync(F.images, { recursive: true });
+  const id = uid() + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
+  fs.writeFileSync(path.join(F.images, id), buf);
+  send(res, 200, { id });
+});
+route('GET', /^\/api\/image\/(\w+\.(?:png|jpg|webp))$/, (req, res, url, m) => serveFile(res, path.join(F.images, m[1]), 'private, max-age=604800'));
+
+// Portapapeles del PC
+route('GET', '/api/clipboard', async (req, res) => send(res, 200, { text: await sys.clipboardGet() }));
+route('POST', '/api/clipboard', async (req, res) => {
+  const { text } = await readBody(req);
+  await sys.clipboardSet(text || '');
+  send(res, 200, { ok: true });
+});
+
+// ---------- Control del PC ----------
+route('GET', '/api/mixer', async (req, res) => send(res, 200, (await sys.command({ cmd: 'apps' })) || []));
+route('POST', '/api/mixer', async (req, res) => {
+  const b = await readBody(req);
+  if (!b.name) return send(res, 400, { error: 'Falta la app' });
+  if (b.mute) await sys.command({ cmd: 'appmute', name: String(b.name) });
+  else await sys.latest('appvol:' + b.name, () => ({ cmd: 'appvol', name: String(b.name), level: Math.max(0, Math.min(1, +b.level || 0)) }));
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/outputs', async (req, res) => send(res, 200, (await sys.command({ cmd: 'outputs' })) || []));
+route('POST', '/api/outputs', async (req, res) => {
+  const { id } = await readBody(req);
+  if (!id || typeof id !== 'string') return send(res, 400, { error: 'Falta el dispositivo' });
+  await sys.command({ cmd: 'output', devid: id });
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/brightness', async (req, res) => send(res, 200, await sys.command({ cmd: 'bright' }, 15000)));
+route('POST', '/api/brightness', async (req, res) => {
+  const { level } = await readBody(req);
+  await sys.latest('bright', () => ({ cmd: 'setbright', level: Math.max(0, Math.min(100, Math.round(+level || 0))) }));
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/procs', async (req, res) => send(res, 200, (await sys.command({ cmd: 'procs' }, 15000)) || []));
+route('POST', '/api/kill', async (req, res) => {
+  const { name } = await readBody(req);
+  if (!name || !/^[\w .()+-]{1,80}$/.test(name)) return send(res, 400, { error: 'Proceso no válido' });
+  await sys.command({ cmd: 'kill', name });
+  console.log('  Cerrado desde la tablet:', name);
+  send(res, 200, { ok: true });
+});
+route('POST', '/api/screenshot', async (req, res) => {
+  const folder = path.join(os.homedir(), 'Pictures', 'Off Deck');
+  const r = await sys.command({ cmd: 'shot', folder }, 20000);
+  const i = String(r || '').lastIndexOf('|');
+  if (i < 0) return send(res, 500, { error: 'No se pudo hacer la captura' });
+  send(res, 200, { file: r.slice(0, i), image: 'data:image/jpeg;base64,' + r.slice(i + 1) });
+});
+
+// Atajos fijos (escritorios) o guardados en el widget (Discord): nunca combinaciones sueltas
+const DESKTOP_KEYS = {
+  prev: 'win+ctrl+left', next: 'win+ctrl+right', new: 'win+ctrl+d', close: 'win+ctrl+f4',
+  view: 'win+tab', desktop: 'win+d', notif: 'win+n', snip: 'win+shift+s', lock: 'win+l',
+};
+route('POST', '/api/hotkey', async (req, res) => {
+  const { widget, key } = await readBody(req);
+  const w = widgetById(widget);
+  let combo = null;
+  if (w && w.type === 'desktops') combo = DESKTOP_KEYS[key];
+  if (w && w.type === 'screenshot' && key === 'snip') combo = DESKTOP_KEYS.snip;
+  if (w && w.type === 'discord') combo = key === 'mute' ? (w.cfg.muteKeys || 'f13') : key === 'deafen' ? (w.cfg.deafKeys || 'f14') : null;
+  if (!combo) return send(res, 404, { error: 'Atajo no disponible' });
+  if (key === 'lock') { sys.system('lock'); return send(res, 200, { ok: true }); }   // Win+L no se puede simular
+  await sys.command({ cmd: 'keys', vk: sys.parseKeys(combo) });
+  send(res, 200, { ok: true });
+});
+
+// ---------- OBS ----------
+route('GET', '/api/obs', (req, res) => send(res, 200, { ...obs.state, host: obs.cfg.host, port: obs.cfg.port, hasPassword: !!obs.cfg.password }));
+route('POST', '/api/obs/config', async (req, res) => {
+  const b = await readBody(req);
+  const cur = config.obs || {};
+  config.obs = {
+    host: String(b.host || cur.host || '127.0.0.1').slice(0, 100), port: +b.port || cur.port || 4455,
+    password: typeof b.password === 'string' && b.password !== '' ? b.password : (b.clearPassword ? '' : cur.password || ''),
+    enabled: b.enabled !== false,
+  };
+  writeJSON(F.config, config);
+  obs.configure(config.obs);
+  send(res, 200, { ok: true });
+});
+route('POST', '/api/obs', async (req, res) => send(res, 200, (await obs.action(await readBody(req))) || { ok: true }));
+
+// ---------- YouTube ----------
+route('GET', '/api/youtube/config', (req, res) => send(res, 200, { channel: (config.youtube || {}).channel || '', hasKey: !!(config.youtube || {}).apiKey }));
+route('POST', '/api/youtube/config', async (req, res) => {
+  const b = await readBody(req);
+  const cur = config.youtube || {};
+  config.youtube = { channel: String(b.channel || '').trim().slice(0, 100), apiKey: typeof b.apiKey === 'string' && b.apiKey.trim() ? b.apiKey.trim() : cur.apiKey || '' };
+  writeJSON(F.config, config);
+  send(res, 200, { ok: true });
+});
+route('GET', '/api/youtube', async (req, res) => send(res, 200, await online.youtube(config.youtube, path.join(DATA_DIR, 'youtube-history.json'))));
+
+// ---------- TFT: datos del set y mis composiciones ----------
+route('GET', '/api/tft', async (req, res, url) => send(res, 200, await tft.get(DATA_DIR, { refresh: url.searchParams.has('refresh') })));
+route('POST', '/api/tft/set', async (req, res) => {
+  const b = await readBody(req);
+  send(res, 200, await tft.get(DATA_DIR, b.auto ? { auto: true, choose: null } : { choose: { key: String(b.key), mutator: String(b.mutator || '') } }));
+});
+route('GET', '/api/comps', (req, res) => send(res, 200, readJSON(path.join(DATA_DIR, 'comps.json'), [])));
+route('PUT', '/api/comps', async (req, res, url) => {
+  const list = await readBody(req, 2 * 1024 * 1024);
+  if (!Array.isArray(list)) return send(res, 400, { error: 'Lista no válida' });
+  writeJSON(path.join(DATA_DIR, 'comps.json'), list);
+  broadcast('comps', { from: url.searchParams.get('c') || '' });
+  send(res, 200, { ok: true });
+});
+
+// Claude
+route('GET', '/api/claude', async (req, res) => {
+  let status = null, statusError = null;
+  try { status = await online.claudeStatus(); } catch (e) { statusError = e.message; }
+  send(res, 200, { status, statusError, code: online.claudeCode() });
+});
+
+route('GET', '/api/weather', async (req, res, url) => send(res, 200, await online.weather(url.searchParams.get('city'))));
+route('POST', '/api/speedtest', async (req, res) => send(res, 200, await online.speedTest()));
+
+// Calendario
+route('GET', '/api/calendar', (req, res) => send(res, 200, readJSON(F.calendar, [])));
+route('POST', '/api/calendar', async (req, res) => {
+  const b = await readBody(req);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date || '') || !String(b.title || '').trim()) return send(res, 400, { error: 'Falta fecha o título' });
+  const list = readJSON(F.calendar, []);
+  const ev = { id: uid(), date: b.date, time: /^\d{2}:\d{2}$/.test(b.time || '') ? b.time : '', title: String(b.title).trim().slice(0, 120) };
+  list.push(ev);
+  writeJSON(F.calendar, list);
+  broadcast('calendar', {});
+  send(res, 200, ev);
+});
+route('DELETE', /^\/api\/calendar\/(\w+)$/, (req, res, url, m) => {
+  writeJSON(F.calendar, readJSON(F.calendar, []).filter(e => e.id !== m[1]));
+  broadcast('calendar', {});
+  send(res, 200, { ok: true });
+});
+
+// Posdata
+route('GET', '/api/notes', (req, res) => send(res, 200, readJSON(F.notes, [])));
+route('POST', '/api/notes', async (req, res) => {
+  const b = await readBody(req);
+  const text = String(b.text || '').trim();
+  if (!text) return send(res, 400, { error: 'La nota está vacía' });
+  const list = readJSON(F.notes, []);
+  const note = { id: uid(), text: text.slice(0, 2000), from: String(b.from || '').slice(0, 40), created: new Date().toISOString(), done: false };
+  list.unshift(note);
+  writeJSON(F.notes, list);
+  broadcast('notes', {}); offi.onNote();
+  send(res, 200, note);
+});
+route('PATCH', /^\/api\/notes\/(\w+)$/, async (req, res, url, m) => {
+  const b = await readBody(req);
+  const list = readJSON(F.notes, []);
+  const n = list.find(x => x.id === m[1]);
+  if (!n) return send(res, 404, { error: 'No existe' });
+  if (typeof b.done === 'boolean') n.done = b.done;
+  writeJSON(F.notes, list);
+  broadcast('notes', {});
+  send(res, 200, n);
+});
+route('DELETE', /^\/api\/notes\/(\w+)$/, (req, res, url, m) => {
+  writeJSON(F.notes, readJSON(F.notes, []).filter(n => n.id !== m[1]));
+  broadcast('notes', {});
+  send(res, 200, { ok: true });
+});
+
+// Fotos
+route('GET', '/api/photos', (req, res, url) => {
+  const folder = photoFolderFor(url.searchParams.get('w'), url.searchParams.get('display') || '');
+  if (!fs.existsSync(folder)) return send(res, 404, { error: `No encuentro la carpeta ${folder}` });
+  send(res, 200, { folder, count: listPhotos(folder).length });
+});
+route('GET', '/api/photo', (req, res, url) => {
+  const list = listPhotos(photoFolderFor(url.searchParams.get('w'), url.searchParams.get('display') || ''));
+  const i = parseInt(url.searchParams.get('i'), 10);
+  if (!list.length || !(i >= 0)) return send(res, 404, { error: 'Sin fotos' });
+  serveFile(res, list[i % list.length], 'private, max-age=3600');
+});
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname;
+  try {
+    for (const r of routes) {
+      if (r.method !== req.method) continue;
+      const m = typeof r.pattern === 'string' ? (r.pattern === p ? [p] : null) : p.match(r.pattern);
+      if (!m) continue;
+      if (r.localOnly && !isLocal(req)) return send(res, 403, { error: 'Solo desde el propio PC' });
+      if (!r.open && !r.localOnly && !isAuthorized(req, url)) return send(res, 401, { error: 'No emparejado' });
+      return await r.fn(req, res, url, m);
+    }
+    if (p.startsWith('/api/')) return send(res, 404, { error: 'No existe' });
+    if (req.method === 'GET') return serveStatic(res, p);
+    send(res, 405, { error: 'Método no permitido' });
+  } catch (e) {
+    if (!res.headersSent) send(res, 500, { error: e.message || 'Error' });
+  }
+});
+
+// ---------- arranque ----------
+function lanAddresses() {
+  const out = [];
+  for (const list of Object.values(os.networkInterfaces()))
+    for (const i of list || []) if (i.family === 'IPv4' && !i.internal) out.push(i.address);
+  return out;
+}
+
+// ---------- reinicio automático al actualizar el código ----------
+if (process.env.OFFDECK_LOOP) {
+  let t = 0;
+  const watch = dir => fs.watch(dir, (ev, name) => {
+    if (!name || !/\.(js|ps1)$/.test(name)) return;
+    clearTimeout(t);
+    t = setTimeout(() => { console.log('  Código actualizado: reiniciando Off Deck…'); process.exit(75); }, 1500);
+  });
+  try { watch(__dirname); } catch {}
+}
+
+let listenTries = 0;
+server.on('error', async e => {
+  if (e.code === 'EADDRINUSE') {
+    // ¿Hay otra copia abierta? Si es de otra versión, le pedimos que se cierre y ocupamos su sitio.
+    if (listenTries === 0) {
+      try {
+        const info = await (await fetch(`http://127.0.0.1:${config.port}/api/info`, { signal: AbortSignal.timeout(2000) })).json();
+        if (info.version !== VERSION) {
+          console.log(`  Había otra versión abierta (${info.version}). La cierro…`);
+          await fetch(`http://127.0.0.1:${config.port}/api/restart`, { method: 'POST', signal: AbortSignal.timeout(2000) }).catch(() => {});
+        }
+      } catch {}
+    }
+    if (++listenTries <= 12) return setTimeout(() => server.listen(config.port, '0.0.0.0'), 600);
+    console.error(`\n  Off Deck ya está funcionando (el puerto ${config.port} está ocupado).`);
+    console.error(`  Si es una versión antigua, usa "Detener Off Deck.bat" y vuelve a abrirlo.`);
+    console.error(`  Para ver el PIN y las direcciones abre: http://localhost:${config.port}/pc.html\n`);
+  } else console.error(e);
+  process.exit(1);
+});
+
+server.on('listening', () => {
+  console.log(`\n  ── Off Deck ${VERSION} ──────────────────────────`);
+  console.log(`  En este PC:     http://localhost:${config.port}/pc.html`);
+  for (const ip of lanAddresses()) console.log(`  En la tablet:   http://${ip}:${config.port}`);
+  console.log(`  Por USB:        adb reverse tcp:${config.port} tcp:${config.port}  →  http://localhost:${config.port}`);
+  console.log(`\n  PIN de emparejamiento: ${pin}\n`);
+  console.log('  Deja esta ventana abierta mientras uses el panel.\n');
+});
+server.listen(config.port, '0.0.0.0');

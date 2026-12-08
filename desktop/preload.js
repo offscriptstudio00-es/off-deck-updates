@@ -1,0 +1,32 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('offDeck', {
+  listDisplays: () => ipcRenderer.invoke('displays:list'),
+  openEditor: id => ipcRenderer.invoke('editor:open', id),
+  showOffi: () => ipcRenderer.invoke('offi:show'),
+  hideOffi: () => ipcRenderer.invoke('offi:hide'),
+  toggleOffi: () => ipcRenderer.invoke('offi:toggle'),
+  setOffiMode: mode => ipcRenderer.invoke('offi:set-mode', mode),
+  getOffiMode: () => ipcRenderer.invoke('offi:get-mode'),
+  getOffiPet: () => ipcRenderer.invoke('offi:get-pet'),
+  setOffiPet: type => ipcRenderer.invoke('offi:set-pet', type),
+  openDisplay: id => ipcRenderer.invoke('displays:open', id),
+  closeDisplay: id => ipcRenderer.invoke('displays:close', id),
+  activeDisplays: () => ipcRenderer.invoke('displays:active'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setMouseLock: enabled => ipcRenderer.invoke('settings:mouse-lock', enabled),
+  setAutostart: enabled => ipcRenderer.invoke('settings:autostart', enabled),
+  pairQr: ip => ipcRenderer.invoke('pair:qr', ip),
+  pairedDevices: () => ipcRenderer.invoke('pair:devices'),
+  agentStatus: () => ipcRenderer.invoke('agent:status'),
+  openExternal: url => ipcRenderer.invoke('app:openExternal', url),
+  getUpdateRepo: () => ipcRenderer.invoke('updates:repo:get'),
+  setUpdateRepo: repo => ipcRenderer.invoke('updates:repo:set', repo),
+  checkUpdates: () => ipcRenderer.invoke('updates:check'),
+  installUpdate: info => ipcRenderer.invoke('updates:install', info),
+  updateMode: () => ipcRenderer.invoke('updates:mode'),
+  onUpdateProgress: cb => ipcRenderer.on('updates:progress', (_e, pct) => cb(pct)),
+  onUpdateAvailable: cb => ipcRenderer.on('updates:available', (_e, info) => cb(info)),
+  onUpdateOpen: cb => ipcRenderer.on('updates:open', () => cb()),
+  onDisplaysChanged: callback => ipcRenderer.on('displays:changed', (_event, data) => callback(data))
+});

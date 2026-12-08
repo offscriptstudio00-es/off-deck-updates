@@ -1,0 +1,31 @@
+# Publica una versión de Off Deck automáticamente al subir una etiqueta vX.Y.Z.
+# Genera en Windows el instalador (.exe + latest.yml para el actualizador) y el zip de la copia portable,
+# y crea la Release con las notas de CHANGELOG.md.
+name: Publicar versión
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Comprobar que la etiqueta coincide con package.json
+        shell: bash
+        run: |
+          V=$(node -p "require('./package.json').version")
+          [ "v$V" = "${GITHUB_REF_NAME}" ] || { echo "La etiqueta ${GITHUB_REF_NAME} no coincide con package.json ($V)"; exit 1; }
+      - run: npm install
+      - run: npm run dist
+      - run: node scripts/make-release.js
+      - name: Crear la Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Off Deck Desktop ${{ github.ref_name }}
+          body_path: release/subir-${{ github.ref_name }}/NOTAS.md
+          files: release/subir-${{ github.ref_name }}/*
