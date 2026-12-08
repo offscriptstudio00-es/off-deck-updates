@@ -65,6 +65,7 @@
     // ===================== REACTOR: dos esferas grandes, rojo =====================
     reactor: {
       name: 'Reactor', desc: 'Dos esferas grandes de CPU y gráfica, estilo gaming rojo',
+      color: '#ff2d3d', swatch: 'radial-gradient(circle at 30% 60%, #ff2d3d66, transparent 45%), radial-gradient(circle at 75% 60%, #ff2d3d55, transparent 45%), #08070a', slots: ['music', 'discord', 'buttons'],
       create(el, cfg, ctx) {
         tint(el, cfg);
         el.innerHTML = `<div class="mk-bg"></div>
@@ -98,6 +99,7 @@
     // ===================== NEÓN: tres paneles con anillos, morado y rosa =====================
     neon: {
       name: 'Neón', desc: 'Paneles de CPU, gráfica y memoria con anillos y gráficas, morado',
+      color: '#ff3fb4', swatch: 'radial-gradient(circle at 0% 100%, #ff3fb466, transparent 50%), radial-gradient(circle at 100% 0%, #8b5cff77, transparent 50%), linear-gradient(135deg, #12052a, #1a0630)', slots: ['music', 'buttons', 'volume'],
       create(el, cfg, ctx) {
         tint(el, cfg);
         const card = (k, title) => `<section class="nn-card nn-${k}"><header><b>${title}</b><span class="nn-sub"></span></header>
@@ -131,6 +133,7 @@
     // ===================== ÓRBITA: reloj central con órbitas, cian =====================
     orbita: {
       name: 'Órbita', desc: 'Reloj central con órbitas y CPU y gráfica a los lados, cian',
+      color: '#22e1ff', swatch: 'repeating-radial-gradient(circle at 50% 50%, transparent 0 9px, #22e1ff22 10px 11px), radial-gradient(ellipse at center, #062a33, #010708)', slots: ['weather', 'music', 'today'],
       create(el, cfg, ctx) {
         tint(el, cfg);
         const side = (k, title) => `<section class="ob-side ob-${k}"><em>${title}</em><div class="ob-dial">${ringSVG('ob-ring')}<b class="t">–</b></div>
@@ -154,6 +157,131 @@
           q(el, '.ob-orbits .sat').style.transform = `rotate(${d.now.getSeconds() * 6}deg)`;
           txt(el, '.ram', v.ram != null ? v.ram + '%' : '–'); txt(el, '.disk', v.disk != null ? v.disk + '%' : '–');
           txt(el, '.rx', rate(v.rx)); txt(el, '.tx', rate(v.tx)); txt(el, '.fan', v.fan != null ? v.fan + ' rpm' : '–');
+        });
+        return { destroy: stop };
+      },
+    },
+    // ===================== TERMINAL: consola verde de los 80 =====================
+    terminal: {
+      name: 'Terminal', desc: 'Consola verde de las de antes, con barras de texto y cursor',
+      color: '#39ff6a', swatch: 'repeating-linear-gradient(0deg, #39ff6a14 0 1px, transparent 1px 4px), radial-gradient(ellipse at center, #06200c, #010502)', slots: ['processes', 'buttons', 'notifs'],
+      create(el, cfg, ctx) {
+        tint(el, cfg);
+        el.innerHTML = `<div class="mk-bg"></div><div class="tm-scan"></div>
+          <section class="tm-log"><div class="tm-cmd">offdeck@pc:~$ <b>estado --vivo</b></div><pre class="tm-pre"></pre><div class="tm-cmd">offdeck@pc:~$ <i class="tm-cur">█</i></div></section>
+          <section class="tm-side"><b class="tm-time">–</b><span class="tm-date"></span><span class="tm-media"></span></section>`;
+        const bar = (v, n = 18) => { const f = Math.round(n * Math.max(0, Math.min(100, v || 0)) / 100); return '[' + '█'.repeat(f) + '░'.repeat(n - f) + ']'; };
+        const pad = (v, n) => String(v).padStart(n);
+        const stop = feed(ctx, d => {
+          const v = values(d);
+          const L = [
+            `CPU   ${bar(v.cpu)} ${pad(num(v.cpu), 3)}%  ${v.cpuT != null ? pad(v.cpuT, 3) + '°C' : '   –'}${v.cpuMhz != null ? '  ' + v.cpuMhz + ' MHz' : ''}`,
+            `GPU   ${bar(v.gpu)} ${pad(num(v.gpu), 3)}%  ${v.gpuT != null ? pad(v.gpuT, 3) + '°C' : '   –'}${v.vram != null ? '  VRAM ' + v.vram + '%' : ''}`,
+            `RAM   ${bar(v.ram)} ${pad(num(v.ram), 3)}%${v.ramTotal ? '  ' + fmtBytes(v.ramUsed) + ' / ' + fmtBytes(v.ramTotal) : ''}`,
+            `DISCO ${bar(v.disk)} ${pad(num(v.disk), 3)}%`,
+            `RED   ↓ ${rate(v.rx)}   ↑ ${rate(v.tx)}`,
+          ];
+          if (!v.hasTemps) L.push('# sin temperaturas: abre LibreHardwareMonitor');
+          txt(el, '.tm-pre', L.join('\n'));
+          txt(el, '.tm-time', v.time); txt(el, '.tm-date', v.date + ' · ' + v.sec + 's');
+          txt(el, '.tm-media', v.media ? '♪ ' + (v.media.title || '') : '');
+        });
+        return { destroy: stop };
+      },
+    },
+
+    // ===================== CARBONO: salpicadero de carreras =====================
+    carbono: {
+      name: 'Carbono', desc: 'Salpicadero de coche de carreras: fibra de carbono, luces de cambio y naranja',
+      color: '#ff7a1a', swatch: 'repeating-linear-gradient(45deg, #ffffff08 0 4px, transparent 4px 8px), repeating-linear-gradient(-45deg, #ffffff06 0 4px, transparent 4px 8px), linear-gradient(180deg, #ff7a1a33, transparent 30%), #111114', slots: ['tftrank', 'music', 'discord'],
+      create(el, cfg, ctx) {
+        tint(el, cfg);
+        el.innerHTML = `<div class="mk-bg"></div>
+          <div class="cb-leds">${Array.from({ length: 15 }, (_, i) => `<i class="${i < 5 ? 'g' : i < 10 ? 'y' : 'r'}"></i>`).join('')}</div>
+          <section class="cb-side cb-l"><em>GRÁFICA</em><b class="gT">–</b><span class="gL">–</span><div class="cb-seg">${'<i></i>'.repeat(12)}</div><small class="gX"></small></section>
+          <section class="cb-main">${gaugeSVG('cb-g', 30)}<div class="cb-in"><em>CPU</em><b class="cL">–</b><span class="cT">–</span></div></section>
+          <section class="cb-side cb-r"><div><em>RAM</em><b class="ram">–</b></div><div><em>DISCO</em><b class="disk">–</b></div><div><em>RED ↓</em><b class="rx">–</b></div></section>
+          <footer class="cb-foot"><b class="time"></b><span class="media"></span></footer>`;
+        const leds = el.querySelectorAll('.cb-leds i'), segs = el.querySelectorAll('.cb-seg i');
+        const stop = feed(ctx, d => {
+          const v = values(d), load = v.cpu || 0;
+          leds.forEach((l, i) => l.classList.toggle('on', (i + 1) / 15 <= load / 100 + 0.001 && load > 0));
+          setGauge(q(el, '.cb-g'), load / 100);
+          txt(el, '.cL', num(v.cpu)); txt(el, '.cT', v.cpuT != null ? v.cpuT + '°C' : v.cpuMhz != null ? v.cpuMhz + ' MHz' : 'uso %');
+          txt(el, '.gT', v.gpuT != null ? v.gpuT + '°' : num(v.gpu) + '%'); txt(el, '.gL', v.gpu != null ? 'uso ' + v.gpu + '%' : '');
+          segs.forEach((s, i) => s.classList.toggle('on', (i + 1) / 12 <= (v.gpu || 0) / 100 + 0.001 && v.gpu > 0));
+          txt(el, '.gX', [v.gpuMhz != null ? v.gpuMhz + ' MHz' : '', v.gpuW != null ? v.gpuW + ' W' : ''].filter(Boolean).join(' · '));
+          txt(el, '.ram', v.ram != null ? v.ram + '%' : '–'); txt(el, '.disk', v.disk != null ? v.disk + '%' : '–'); txt(el, '.rx', rate(v.rx));
+          txt(el, '.time', v.time); q(el, '.media').innerHTML = v.media ? '♪ ' + esc(v.media.title || '') : hint(v);
+        });
+        return { destroy: stop };
+      },
+    },
+
+    // ===================== MINIMAL: blanco y negro, solo tipografía =====================
+    minimal: {
+      name: 'Minimal', desc: 'Negro y blanco, solo letras grandes: hora, fecha y cuatro datos',
+      color: '#f2f2f2', swatch: 'linear-gradient(#000, #000)', slots: ['today', 'music'],
+      create(el, cfg, ctx) {
+        tint(el, cfg);
+        el.innerHTML = `<section class="mn-main"><b class="mn-time">–</b><span class="mn-date"></span></section>
+          <section class="mn-row"><span><em>CPU</em><b class="cpu">–</b></span><span><em>GPU</em><b class="gpu">–</b></span><span><em>RAM</em><b class="ram">–</b></span><span><em>TEMP</em><b class="tmp">–</b></span></section>
+          <span class="mn-media"></span>`;
+        const stop = feed(ctx, d => {
+          const v = values(d);
+          txt(el, '.mn-time', v.time);
+          txt(el, '.mn-date', d.now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }));
+          txt(el, '.cpu', v.cpu != null ? v.cpu + '%' : '–'); txt(el, '.gpu', v.gpu != null ? v.gpu + '%' : '–'); txt(el, '.ram', v.ram != null ? v.ram + '%' : '–');
+          const t = Math.max(v.cpuT || 0, v.gpuT || 0); txt(el, '.tmp', t ? t + '°' : '–');
+          txt(el, '.mn-media', v.media ? `${v.media.title || ''}${v.media.artist ? ' — ' + v.media.artist : ''}` : '');
+        });
+        return { destroy: stop };
+      },
+    },
+
+    // ===================== AURORA: cristal sobre luces que se mueven =====================
+    aurora: {
+      name: 'Aurora', desc: 'Luces de aurora que se mueven despacio detrás de un cristal',
+      color: '#6ff7c4', swatch: 'radial-gradient(circle at 20% 30%, #6ff7c488, transparent 45%), radial-gradient(circle at 80% 70%, #7a5cff88, transparent 45%), radial-gradient(circle at 60% 10%, #ff6fb155, transparent 40%), #070b18', slots: ['weather', 'music', 'focus'],
+      create(el, cfg, ctx) {
+        tint(el, cfg);
+        const mini = (k, label) => `<div class="au-m au-${k}">${ringSVG('au-ring')}<b>–</b><small>${label}</small></div>`;
+        el.innerHTML = `<div class="mk-bg"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+          <section class="au-glass"><span class="au-hi"></span><b class="au-time">–</b><span class="au-date"></span><span class="au-media"></span></section>
+          <section class="au-minis">${mini('cpu', 'CPU')}${mini('gpu', 'GPU')}${mini('ram', 'RAM')}${mini('tmp', 'TEMP')}</section>`;
+        const set = (k, frac, label) => { const m = q(el, '.au-' + k); setRing(q(m, 'svg'), frac); txt(m, 'b', label); };
+        const stop = feed(ctx, d => {
+          const v = values(d), h = d.now.getHours();
+          txt(el, '.au-hi', h < 6 ? 'Buenas noches' : h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches');
+          txt(el, '.au-time', v.time); txt(el, '.au-date', v.date);
+          txt(el, '.au-media', v.media ? '♪ ' + (v.media.title || '') : '');
+          const t = Math.max(v.cpuT || 0, v.gpuT || 0) || null;
+          set('cpu', (v.cpu || 0) / 100, v.cpu != null ? v.cpu + '%' : '–'); set('gpu', (v.gpu || 0) / 100, v.gpu != null ? v.gpu + '%' : '–');
+          set('ram', (v.ram || 0) / 100, v.ram != null ? v.ram + '%' : '–'); set('tmp', t ? t / 100 : 0, t ? t + '°' : '–');
+        });
+        return { destroy: stop };
+      },
+    },
+
+    // ===================== SAKURA: tonos pastel, acogedor =====================
+    sakura: {
+      name: 'Sakura', desc: 'Tonos pastel y claros, acogedor, con saludo y pétalos',
+      color: '#ff7aa2', swatch: 'radial-gradient(circle at 80% 20%, #ffc2d4, transparent 50%), linear-gradient(160deg, #fff6ef, #ffe3ec)', slots: ['music', 'focus', 'prios'],
+      create(el, cfg, ctx) {
+        tint(el, cfg);
+        const pill = (k, label) => `<div class="sk-p sk-${k}"><em>${label}</em><b>–</b><i><u></u></i></div>`;
+        el.innerHTML = `<div class="mk-bg">${'<i></i>'.repeat(9)}</div>
+          <section class="sk-main"><span class="sk-hi"></span><b class="sk-time">–</b><span class="sk-date"></span><span class="sk-media"></span></section>
+          <section class="sk-pills">${pill('cpu', 'Procesador')}${pill('gpu', 'Gráfica')}${pill('ram', 'Memoria')}</section>`;
+        const set = (k, val, label) => { const p = q(el, '.sk-' + k); txt(p, 'b', label); q(p, 'u').style.width = Math.max(0, Math.min(100, val || 0)) + '%'; };
+        const stop = feed(ctx, d => {
+          const v = values(d), h = d.now.getHours();
+          txt(el, '.sk-hi', h < 6 ? 'A descansar 🌙' : h < 14 ? 'Buenos días ☀️' : h < 21 ? 'Buenas tardes ☕' : 'Buenas noches 🌙');
+          txt(el, '.sk-time', v.time); txt(el, '.sk-date', d.now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }));
+          txt(el, '.sk-media', v.media ? '♪ ' + (v.media.title || '') + (v.media.artist ? ' · ' + v.media.artist : '') : '');
+          set('cpu', v.cpu, v.cpu != null ? v.cpu + '%' + (v.cpuT != null ? ' · ' + v.cpuT + '°' : '') : '–');
+          set('gpu', v.gpu, v.gpu != null ? v.gpu + '%' + (v.gpuT != null ? ' · ' + v.gpuT + '°' : '') : '–');
+          set('ram', v.ram, v.ram != null ? v.ram + '%' : '–');
         });
         return { destroy: stop };
       },

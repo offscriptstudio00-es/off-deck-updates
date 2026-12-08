@@ -1,5 +1,17 @@
 # Off Deck — novedades
 
+## 1.13.0
+- **Cinco máscaras nuevas** (ya son ocho):
+  - **Terminal**: consola verde de las de antes, con barras de texto, cursor parpadeante y líneas de barrido.
+  - **Carbono**: salpicadero de coche de carreras, con fibra de carbono, luces de cambio según la CPU y un cuentarrevoluciones naranja.
+  - **Minimal**: negro y blanco, solo letras grandes (hora, fecha y cuatro datos).
+  - **Aurora**: luces de aurora que se mueven despacio detrás de un cristal, con saludo y cuatro anillos.
+  - **Sakura**: tonos pastel claros, acogedora, con saludo, pétalos cayendo y barras suaves.
+- **Asistente de máscaras** (menú → *Máscaras*, o *Páginas* → botón de la máscara): eliges el diseño en una galería y después **qué widgets van dentro** (hasta 4).
+- **Widgets integrados en la máscara**: los widgets elegidos van en huecos propios de la máscara, con su mismo estilo y marco: esquinas rojas en Reactor, cristal en Neón, borde naranja en Carbono, «>» en Terminal… Nada queda flotando encima. En pantallas alargadas tipo barra los huecos se ponen a la derecha, y en la tablet en vertical, de dos en dos.
+- **Todo el panel a juego**: con «Usar este estilo en todas las páginas», el resto de páginas toman el fondo, las tarjetas, la letra y los colores de la máscara, así la segunda página parece parte del mismo diseño. Si luego eliges un tema en *Tema*, se quita ese estilo.
+- Al poner una máscara en una página que ya tenía widgets sueltos, se pueden pasar a una página nueva (con el mismo estilo) para que no queden encima del diseño.
+
 ## 1.12.2
 - **Widgets encima de las máscaras**: en una página con máscara ya puedes añadir widgets (botones, música, Discord…). Se colocan encima del diseño con fondo de cristal translúcido y se mueven y redimensionan igual que siempre.
 

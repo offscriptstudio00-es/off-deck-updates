@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.12.2';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.13.0';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -145,8 +145,7 @@
     board.style.setProperty('--cols', layout.cols);
     board.style.setProperty('--rows', layout.rows);
     applyTheme(autoTheme || layout.theme);
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--solid').trim() || '#0f1115';
+    applySkin();
   }
   function place(el, w) {
     el.style.gridColumn = `${w.x + 1} / span ${w.w}`;
@@ -165,18 +164,26 @@
       pe.setAttribute('aria-label', 'Página ' + p.name);
       board.appendChild(pe);
       pageEls.push(pe);
-      // Página con máscara: un diseño de pantalla completa en vez de la cuadrícula de widgets
+      // Página con máscara: un diseño de pantalla completa. Los widgets elegidos van en huecos
+      // integrados en la propia máscara (abajo, o a la derecha en pantallas alargadas).
       const M = p.mask && window.MASKS && window.MASKS[p.mask.id];
       if (M) {
         pe.classList.add('mask-page');
-        const me = document.createElement('div'); me.className = 'mask mask-' + p.mask.id; pe.appendChild(me);
+        const slotted = p.widgets.filter(w => w.slot).sort((a, b) => String(a.slot).localeCompare(String(b.slot)));
+        const fr = document.createElement('div');
+        fr.className = `mk-frame skin-${p.mask.id}${slotted.length ? ' has-slots n-' + slotted.length : ''}`;
+        const cfg = p.mask.cfg || (p.mask.cfg = {});
+        if (cfg.color) fr.style.setProperty('--mk', cfg.color);
+        fr.innerHTML = `<div class="mk-inner"><div class="mask mask-${p.mask.id}"></div>${slotted.length ? `<div class="mk-slots" style="--n:${slotted.length}">${slotted.map(w => `<div class="mk-slot" data-slot="${w.slot}"></div>`).join('')}</div>` : ''}</div>`;
+        pe.appendChild(fr);
+        const me = fr.querySelector('.mask');
         let a = null;
-        try { a = M.create(me, p.mask.cfg || (p.mask.cfg = {}), makeCtx({ id: 'mask-' + p.id, type: 'mask', cfg: p.mask.cfg })) || null; } catch (e) { me.textContent = 'Error en la máscara'; console.error(e); }
+        try { a = M.create(me, cfg, makeCtx({ id: 'mask-' + p.id, type: 'mask', cfg })) || null; } catch (e) { me.textContent = 'Error en la máscara'; console.error(e); }
         instances.set('mask:' + p.id, { el: me, api: a });
         const gear = document.createElement('button'); gear.className = 'mask-gear'; gear.textContent = '⚙ Máscara · ' + M.name; pe.appendChild(gear);
         gear.onclick = () => openMaskSettings(p, M);
-        // Los widgets de la página se ponen encima de la máscara, con fondo de cristal
-        for (const w of p.widgets) mount(w, pe);
+        for (const w of slotted) { const se = fr.querySelector(`.mk-slot[data-slot="${w.slot}"]`); mount(w, se); }
+        for (const w of p.widgets) if (!w.slot) mount(w, pe);
         continue;
       }
       for (const w of p.widgets) mount(w, pe);
@@ -187,18 +194,114 @@
   }
   function openMaskSettings(p, M) {
     const c = p.mask.cfg || (p.mask.cfg = {});
-    const DEF = { reactor: '#ff2d3d', neon: '#ff3fb4', orbita: '#22e1ff' };
+    const DEF = Object.fromEntries(Object.entries(window.MASKS).map(([k, m]) => [k, m.color]));
     openSheet('Máscara · ' + M.name, body => {
       body.classList.add('form');
       body.innerHTML = `<form class="btn-form"><p class="muted">${M.desc || ''}</p>
         <label>Color principal<input type="color" name="color" value="${c.color || DEF[p.mask.id] || '#ff2d3d'}"></label>
         ${p.mask.id === 'reactor' ? `<label>Título de arriba<input name="title" value="${String(c.title || 'OFF DECK').replace(/"/g, '&quot;')}" maxlength="24"></label>` : ''}
-        <div class="row2"><button type="button" class="pick" data-reset>Color original</button><button type="button" class="pick danger" data-off>Volver a widgets</button><button class="pick primary">Guardar</button></div></form>`;
+        <button type="button" class="pick" data-wiz><strong>Cambiar máscara o widgets de dentro…</strong><span>Elige otro diseño y qué widgets van en sus huecos</span></button>
+        <div class="row2"><button type="button" class="pick" data-reset>Color original</button><button type="button" class="pick danger" data-off>Quitar máscara</button><button class="pick primary">Guardar</button></div></form>`;
       const f = body.querySelector('form');
-      f.querySelector('[data-reset]').onclick = () => { delete c.color; render(); save(); closeSheet(); };
-      f.querySelector('[data-off]').onclick = () => { delete p.mask; render(); save(); closeSheet(); };
-      f.onsubmit = e => { e.preventDefault(); c.color = f.color.value; if (f.title) c.title = f.title.value.trim(); render(); save(); closeSheet(); };
+      f.querySelector('[data-wiz]').onclick = () => openMaskWizard(p);
+      const syncSkin = () => { if (layout.skin && layout.skin.id === p.mask.id) { if (c.color) layout.skin.color = c.color; else delete layout.skin.color; } };
+      f.querySelector('[data-reset]').onclick = () => { delete c.color; syncSkin(); render(); save(); closeSheet(); };
+      f.querySelector('[data-off]').onclick = () => { removeMask(p); render(); save(); closeSheet(); };
+      f.onsubmit = e => { e.preventDefault(); c.color = f.color.value; if (f.title) c.title = f.title.value.trim(); syncSkin(); render(); save(); closeSheet(); };
     });
+  }
+
+  // Quita la máscara de una página; los widgets que iban en sus huecos pasan a la cuadrícula si caben
+  function removeMask(p) {
+    delete p.mask;
+    const slotted = p.widgets.filter(w => w.slot);
+    p.widgets = p.widgets.filter(w => !w.slot);
+    for (const w of slotted) {
+      const def = WIDGETS[w.type]; let [ww, hh] = def.size; let spot = findSpot(ww, hh, p);
+      if (!spot) { [ww, hh] = def.min; spot = findSpot(ww, hh, p); }
+      if (!spot) continue;
+      delete w.slot; Object.assign(w, spot, { w: ww, h: hh }); p.widgets.push(w);
+    }
+    if (layout.skin && !layout.pages.some(x => x.mask && x.mask.id === layout.skin.id)) delete layout.skin;
+  }
+
+  // Asistente: elegir máscara → elegir qué widgets van dentro → (opcional) mismo estilo en todas las páginas
+  function openMaskWizard(page) {
+    const MS = window.MASKS || {}, esc = window.OD.esc;
+    let sel = (page.mask && MS[page.mask.id]) ? page.mask.id : Object.keys(MS)[0];
+    const curSlots = page.widgets.filter(w => w.slot).sort((a, b) => String(a.slot).localeCompare(String(b.slot))).map(w => w.type);
+    let touched = curSlots.length > 0;
+    const types = Object.entries(WIDGETS).filter(([k]) => k !== 'pet').sort((a, b) => a[1].name.localeCompare(b[1].name, 'es'));
+    const loose = page.widgets.filter(w => !w.slot);
+    const opt = (v) => `<option value="">— vacío —</option>${types.map(([k, d]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}`;
+    const defSlots = id => (MS[id].slots || []).filter(t => WIDGETS[t]);
+    openSheet('Máscaras', body => {
+      body.classList.add('form');
+      body.innerHTML = `<p class="muted">1 · Elige un diseño. 2 · Elige qué widgets van <b>dentro</b> de la máscara: se colocan en sus huecos con el mismo estilo, nada flotando.</p>
+        <div class="mw-gallery">${Object.entries(MS).map(([k, m]) => `<button type="button" class="mw-card skin-${k}${k === sel ? ' on' : ''}" data-id="${k}" style="--mk:${m.color}"><i class="mw-sw" style="background:${m.swatch}"><span></span><span></span><span></span></i><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></button>`).join('')}</div>
+        <form class="btn-form mw-form">
+          <label>Color principal<input type="color" name="color"></label>
+          <div class="mw-slots">${[1, 2, 3, 4].map(i => `<label>Hueco ${i}<select name="s${i}"></select></label>`).join('')}</div>
+          <small class="muted">Deja huecos en «vacío» si quieres menos. Sin ningún widget, la máscara ocupa toda la pantalla.</small>
+          <label class="check"><input type="checkbox" name="all" ${layout.skin || !page.mask ? 'checked' : ''}>Usar este estilo en todas las páginas (fondo, tarjetas, letra y colores a juego)</label>
+          ${loose.length ? `<label class="check"><input type="checkbox" name="moveLoose" checked>Pasar ${loose.length === 1 ? 'el widget suelto' : `los ${loose.length} widgets sueltos`} de esta página a una página nueva</label>` : ''}
+          <div class="row2">${page.mask ? '<button type="button" class="pick danger" data-none>Quitar máscara</button>' : ''}<button class="pick primary">Poner máscara</button></div>
+        </form>`;
+      const f = body.querySelector('form');
+      const fillSlots = list => { for (let i = 1; i <= 4; i++) f.elements['s' + i].innerHTML = opt(list[i - 1] || ''); };
+      const pick = id => {
+        sel = id;
+        body.querySelectorAll('.mw-card').forEach(c => c.classList.toggle('on', c.dataset.id === id));
+        f.color.value = (page.mask && page.mask.id === id && page.mask.cfg && page.mask.cfg.color) || MS[id].color;
+        if (!touched) fillSlots(defSlots(id));
+      };
+      fillSlots(touched ? curSlots : defSlots(sel)); pick(sel);
+      body.querySelector('.mw-gallery').onclick = e => { const c = e.target.closest('.mw-card'); if (c) pick(c.dataset.id); };
+      f.addEventListener('change', e => { if (/^s\d$/.test(e.target.name)) touched = true; });
+      const none = f.querySelector('[data-none]');
+      if (none) none.onclick = () => { removeMask(page); render(); save(); closeSheet(); toast('Máscara quitada'); };
+      f.onsubmit = e => {
+        e.preventDefault();
+        const chosen = [1, 2, 3, 4].map(i => f.elements['s' + i].value).filter(Boolean);
+        const pool = page.widgets.filter(w => w.slot);
+        const slots = chosen.map((t, i) => {
+          const j = pool.findIndex(w => w.type === t);
+          const w = j >= 0 ? pool.splice(j, 1)[0] : { id: uid(), type: t, x: 0, y: 0, w: 1, h: 1, cfg: {} };
+          w.slot = 's' + (i + 1); return w;
+        });
+        const old = page.mask && page.mask.id === sel ? page.mask.cfg || {} : {};
+        const cfg = { ...old }; if (f.color.value.toLowerCase() !== MS[sel].color.toLowerCase()) cfg.color = f.color.value; else delete cfg.color;
+        page.mask = { id: sel, cfg };
+        let loosePage = null;
+        if (loose.length && f.moveLoose && f.moveLoose.checked) {
+          loosePage = { id: uid(), name: page.name + ' 2', apps: '', widgets: loose };
+          layout.pages.splice(layout.pages.indexOf(page) + 1, 0, loosePage);
+          page.widgets = slots;
+        } else page.widgets = page.widgets.filter(w => !w.slot).concat(slots);
+        if (f.all.checked) layout.skin = cfg.color ? { id: sel, color: cfg.color } : { id: sel };
+        else delete layout.skin;
+        curPage = layout.pages.indexOf(page);
+        render(); save(); closeSheet();
+        toast(loosePage ? `Máscara ${MS[sel].name} puesta · los widgets sueltos están en «${loosePage.name}»` : `Máscara ${MS[sel].name} puesta`);
+      };
+    });
+  }
+
+  // Estilo global de máscara: todas las páginas toman fondo, tarjetas, letra y colores de la máscara
+  function applySkin() {
+    const s = !autoTheme && layout.skin && window.MASKS && window.MASKS[layout.skin.id] ? layout.skin : null;
+    const b = document.body;
+    if (s) {
+      b.dataset.skin = s.id;
+      for (const v of THEME_VARS) b.style.removeProperty(v);
+      board.style.removeProperty('--gap');
+      if (s.color) b.style.setProperty('--mk', s.color); else b.style.removeProperty('--mk');
+      if (s.id === 'sakura') loadFont('nunito');
+      if (s.id === 'terminal') loadFont('mono');
+      if (s.id === 'carbono' || s.id === 'minimal') loadFont('grotesk');
+    } else { delete b.dataset.skin; b.style.removeProperty('--mk'); }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(b).getPropertyValue('--solid').trim() || '#0f1115';
   }
   function mount(w, pageEl) {
     if (!pageEl) pageEl = pageEls[layout.pages.indexOf(pageWith(w.id))] || pageEls[curPage];
@@ -242,7 +345,7 @@
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   function fits(rect, ignoreId, page = cur()) {
     if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > layout.cols || rect.y + rect.h > layout.rows) return false;
-    return !page.widgets.some(o => o.id !== ignoreId && overlaps(rect, o));
+    return !page.widgets.some(o => o.id !== ignoreId && !o.slot && overlaps(rect, o));
   }
   function findSpot(w, h, page = cur()) {
     for (let y = 0; y + h <= layout.rows; y++)
@@ -257,7 +360,7 @@
   board.addEventListener('pointerdown', e => {
     if (!editing) return;
     const el = e.target.closest('.widget');
-    if (!el || e.target.closest('.w-del') || e.target.closest('.w-gear') || e.target.closest('.w-move')) return;
+    if (!el || el.closest('.mk-slot') || e.target.closest('.w-del') || e.target.closest('.w-gear') || e.target.closest('.w-move')) return;
     const w = allWidgets().find(x => x.id === el.dataset.id);
     const handle = e.target.closest('[data-edge]');
     const mode = handle ? 'resize' : 'move';
@@ -405,8 +508,8 @@
             <span class="acts"><button data-up="${i}" aria-label="Subir">↑</button><button data-down="${i}" aria-label="Bajar">↓</button>${draft.length > 1 ? `<button data-del="${i}" aria-label="Borrar página">✕</button>` : ''}</span>
             <input class="pg-apps" name="apps" value="${String(p.apps || '').replace(/"/g, '&quot;')}" placeholder="Abrir al usar estas apps (opcional, separadas por comas)" aria-label="Apps que abren esta página">
             ${recentFg.length ? `<div class="pg-chips" style="grid-column:1/-1">${recentFg.filter(n => !IGNORE_FG.test(normName(n))).slice(0, 10).map(n => `<button type="button" class="chip" data-chip="${i}" data-app="${n.replace(/"/g, '&quot;')}">＋ ${n.replace(/</g, '&lt;')}</button>`).join('')}</div>` : ''}
-            <label class="pg-mask" style="grid-column:1/-1">Diseño<select name="mask">${[['', 'Cuadrícula de widgets'], ...Object.entries(window.MASKS || {}).map(([k, m]) => [k, 'Máscara · ' + m.name])].map(([k, n]) => `<option value="${k}" ${((p.mask && p.mask.id) || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-            ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}${p.mask ? ' (se ven encima de la máscara)' : ''}</small>` : ''}
+            <button type="button" class="pick pg-mask" style="grid-column:1/-1" data-mwiz="${i}"><strong>${p.mask && window.MASKS[p.mask.id] ? 'Máscara · ' + window.MASKS[p.mask.id].name : 'Cuadrícula de widgets'}</strong><span>${p.mask ? 'Cambiar máscara o los widgets de dentro' : 'Poner una máscara (diseño completo con widgets integrados)'}</span></button>
+            ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}${p.mask ? ` (${p.widgets.filter(w => w.slot).length} dentro de la máscara)` : ''}</small>` : ''}
           </div>`).join('')}</div>
           <label class="check"><input type="checkbox" name="autoBack" ${layout.autoBack !== false ? 'checked' : ''}>Al dejar de usar esa app, volver a la página en la que estaba</label>
           <p class="muted" style="font-size:12px">Toca una app de las que has usado hace poco para añadirla. Ej.: <i>League of Legends</i> para TFT, <i>obs64</i> para OBS.</p>
@@ -415,10 +518,9 @@
       let autoBackDraft = layout.autoBack !== false;
       body.addEventListener('change', e => {
         if (e.target.name === 'autoBack') autoBackDraft = e.target.checked;
-        if (e.target.name === 'mask') { const p = draft[+e.target.closest('.pg-row').dataset.i]; p.mask = e.target.value ? { id: e.target.value, cfg: (p.mask && p.mask.id === e.target.value && p.mask.cfg) || {} } : undefined; }
       });
       body.addEventListener('input', e => {
-        const row = e.target.closest('.pg-row'); if (!row || e.target.name === 'mask') return;
+        const row = e.target.closest('.pg-row'); if (!row) return;
         draft[+row.dataset.i][e.target.name] = e.target.value;
       });
       body.addEventListener('click', e => {
@@ -432,11 +534,12 @@
           const p = draft[+d.del];
           if (p.widgets.length && !b.dataset.sure) { b.dataset.sure = '1'; b.textContent = '¿Borrar?'; return; }
           draft.splice(+d.del, 1); paint();
-        } else if (d.save != null) {
+        } else if (d.save != null || d.mwiz != null) {
           for (const p of draft) { p.name = (p.name || '').trim() || 'Página'; p.apps = (p.apps || '').trim(); }
           const curId = cur().id;
           layout.pages = draft; layout.autoBack = autoBackDraft;
           curPage = Math.max(0, layout.pages.findIndex(p => p.id === curId));
+          if (d.mwiz != null) { const p = draft[+d.mwiz]; curPage = layout.pages.indexOf(p); render(); save(); openMaskWizard(p); return; }
           render(); save(); closeSheet();
         }
       });
@@ -481,6 +584,7 @@
     if (act === 'rest') openRestSettings();
     if (act === 'auto') openAutomations();
     if (act === 'pages') openPages();
+    if (act === 'masks') openMaskWizard(cur());
     if (act === 'fullscreen') toggleFullscreen();
     if (act === 'server' && window.OffDeckApp) window.OffDeckApp.changeServer();
     if (act === 'close') { setEditing(false); toolbar.hidden = true; }
@@ -634,6 +738,8 @@
 
   function openThemes() {
     openSheet('Tema', body => {
+      delete document.body.dataset.skin;
+      if (layout.skin && window.MASKS[layout.skin.id]) body.insertAdjacentHTML('beforeend', `<p class="muted skin-note" style="grid-column:1/-1">Ahora todas las páginas usan el estilo de la máscara <b>${window.MASKS[layout.skin.id].name}</b>. Si eliges un tema, se quita ese estilo (la máscara se queda en su página).</p>`);
       const swatchFor = id => {
         applyTheme(id);
         const cs = getComputedStyle(document.body);
@@ -647,14 +753,15 @@
         b.querySelector('strong').textContent = name;
         b.onclick = e => {
           if (e.target.closest('.edit-theme')) { openThemeEditor((layout.myThemes || []).find(x => 'custom:' + x.id === id)); return; }
-          layout.theme = id; applyGrid(); save();
+          layout.theme = id; delete layout.skin; applyGrid(); save();
+          const n = body.querySelector('.skin-note'); if (n) n.remove();
           body.querySelectorAll('.pick').forEach(p => p.classList.toggle('active', p === b));
         };
         body.appendChild(b);
       };
       for (const [id, name] of THEMES) card(id, name, false);
       for (const t of layout.myThemes || []) card('custom:' + t.id, t.name, true);
-      applyTheme(layout.theme);
+      applyGrid();
       const add = document.createElement('button');
       add.className = 'pick ghost-pick';
       add.innerHTML = '<strong>＋ Crear tema</strong><span>Tus colores, fondo, fuente y formas</span>';
@@ -736,7 +843,7 @@
         e.preventDefault();
         t.name = (t.name || 'Mi tema').trim().slice(0, 20) || 'Mi tema';
         layout.myThemes = (layout.myThemes || []).filter(x => x.id !== t.id).concat([t]);
-        layout.theme = 'custom:' + t.id;
+        layout.theme = 'custom:' + t.id; delete layout.skin;
         saved = true; saveNow(); closeSheet();
       };
     }, () => { sheet.classList.remove('side'); applyGrid(); if (!saved) toast('Cambios del tema descartados'); });
