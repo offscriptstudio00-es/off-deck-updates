@@ -1,5 +1,17 @@
 # Off Deck — novedades
 
+## 1.12.0
+- **Automatizaciones** (menú → *Automatizar*): reglas del tipo «cuando pase esto, haz aquello» que Off Deck vigila solo.
+  - Disparadores: a una hora, al abrir o dejar una app, al empezar o parar la música (Spotify o YouTube), con la temperatura alta, con la CPU muy cargada, al terminar un bloque de Pomodoro, al acabar una partida de TFT (también solo si quedas top 1 o top 4), al llegar una notificación o al encender el PC. Se pueden limitar a ciertos días.
+  - Acciones: ir a una página, cambiar el tema, modo reposo, un aviso en pantalla, que OFFI diga algo, el brillo del monitor y todo lo de las macros (apps, webs, música, audio, Discord, OBS, ventanas, atajos, luces…).
+  - Trae ideas listas para usar (modo noche a las 23:00, buenos días, aviso de CPU caliente…) y un botón ▶ para probar cada una.
+- **Máscaras de visualización**: diseños de pantalla completa con todo integrado, en vez de widgets sueltos. Se eligen por página en *Páginas → Diseño*:
+  - **Reactor**: dos esferas grandes de CPU y gráfica con su temperatura, frecuencia y uso; en el centro RAM, disco, red y VRAM.
+  - **Neón**: tres paneles (CPU, gráfica y memoria) con anillos de uso y temperatura, consumo, ventilador y una gráfica de la red.
+  - **Órbita**: un reloj central con órbitas animadas, CPU y gráfica a los lados y fichas con RAM, disco, red y ventilador.
+  - Se adaptan a la tablet, a monitores y a pantallas alargadas tipo barra. En modo edición, el botón ⚙ de la máscara cambia el color principal o vuelve a los widgets.
+- Las temperaturas leen también frecuencias, carga y memoria de la gráfica, ventilador y consumo (con LibreHardwareMonitor, o con la gráfica NVIDIA sin instalar nada).
+
 ## 1.11.1
 - **Prior y Hoi**: ya se puede entrar también desde la tablet (antes solo desde el PC, y desde la tablet no se veía claro por qué fallaba). Si el email o la contraseña no son correctos, se muestra el motivo.
 - **Rango TFT**: Off Deck entiende el rango tal como lo devuelve MetaTFT (texto tipo «GOLD II 45 LP»). El diagnóstico muestra una muestra de la respuesta para poder ajustarlo si hiciera falta.

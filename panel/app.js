@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.11.1';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.12.0';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -144,7 +144,7 @@
   function applyGrid() {
     board.style.setProperty('--cols', layout.cols);
     board.style.setProperty('--rows', layout.rows);
-    applyTheme(layout.theme);
+    applyTheme(autoTheme || layout.theme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = getComputedStyle(document.body).getPropertyValue('--solid').trim() || '#0f1115';
   }
@@ -165,11 +165,38 @@
       pe.setAttribute('aria-label', 'Página ' + p.name);
       board.appendChild(pe);
       pageEls.push(pe);
+      // Página con máscara: un diseño de pantalla completa en vez de la cuadrícula de widgets
+      const M = p.mask && window.MASKS && window.MASKS[p.mask.id];
+      if (M) {
+        pe.classList.add('mask-page');
+        const me = document.createElement('div'); me.className = 'mask mask-' + p.mask.id; pe.appendChild(me);
+        let a = null;
+        try { a = M.create(me, p.mask.cfg || (p.mask.cfg = {}), makeCtx({ id: 'mask-' + p.id, type: 'mask', cfg: p.mask.cfg })) || null; } catch (e) { me.textContent = 'Error en la máscara'; console.error(e); }
+        instances.set('mask:' + p.id, { el: me, api: a });
+        const gear = document.createElement('button'); gear.className = 'mask-gear'; gear.textContent = '⚙ Máscara · ' + M.name; pe.appendChild(gear);
+        gear.onclick = () => openMaskSettings(p, M);
+        continue;
+      }
       for (const w of p.widgets) mount(w, pe);
     }
     curPage = Math.min(curPage, layout.pages.length - 1);
     paintDots();
     goPage(curPage, false);
+  }
+  function openMaskSettings(p, M) {
+    const c = p.mask.cfg || (p.mask.cfg = {});
+    const DEF = { reactor: '#ff2d3d', neon: '#ff3fb4', orbita: '#22e1ff' };
+    openSheet('Máscara · ' + M.name, body => {
+      body.classList.add('form');
+      body.innerHTML = `<form class="btn-form"><p class="muted">${M.desc || ''}</p>
+        <label>Color principal<input type="color" name="color" value="${c.color || DEF[p.mask.id] || '#ff2d3d'}"></label>
+        ${p.mask.id === 'reactor' ? `<label>Título de arriba<input name="title" value="${String(c.title || 'OFF DECK').replace(/"/g, '&quot;')}" maxlength="24"></label>` : ''}
+        <div class="row2"><button type="button" class="pick" data-reset>Color original</button><button type="button" class="pick danger" data-off>Volver a widgets</button><button class="pick primary">Guardar</button></div></form>`;
+      const f = body.querySelector('form');
+      f.querySelector('[data-reset]').onclick = () => { delete c.color; render(); save(); closeSheet(); };
+      f.querySelector('[data-off]').onclick = () => { delete p.mask; render(); save(); closeSheet(); };
+      f.onsubmit = e => { e.preventDefault(); c.color = f.color.value; if (f.title) c.title = f.title.value.trim(); render(); save(); closeSheet(); };
+    });
   }
   function mount(w, pageEl) {
     if (!pageEl) pageEl = pageEls[layout.pages.indexOf(pageWith(w.id))] || pageEls[curPage];
@@ -376,16 +403,20 @@
             <span class="acts"><button data-up="${i}" aria-label="Subir">↑</button><button data-down="${i}" aria-label="Bajar">↓</button>${draft.length > 1 ? `<button data-del="${i}" aria-label="Borrar página">✕</button>` : ''}</span>
             <input class="pg-apps" name="apps" value="${String(p.apps || '').replace(/"/g, '&quot;')}" placeholder="Abrir al usar estas apps (opcional, separadas por comas)" aria-label="Apps que abren esta página">
             ${recentFg.length ? `<div class="pg-chips" style="grid-column:1/-1">${recentFg.filter(n => !IGNORE_FG.test(normName(n))).slice(0, 10).map(n => `<button type="button" class="chip" data-chip="${i}" data-app="${n.replace(/"/g, '&quot;')}">＋ ${n.replace(/</g, '&lt;')}</button>`).join('')}</div>` : ''}
-            ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}</small>` : ''}
+            <label class="pg-mask" style="grid-column:1/-1">Diseño<select name="mask">${[['', 'Cuadrícula de widgets'], ...Object.entries(window.MASKS || {}).map(([k, m]) => [k, 'Máscara · ' + m.name])].map(([k, n]) => `<option value="${k}" ${((p.mask && p.mask.id) || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+            ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}${p.mask ? ' (ocultos mientras uses la máscara)' : ''}</small>` : ''}
           </div>`).join('')}</div>
           <label class="check"><input type="checkbox" name="autoBack" ${layout.autoBack !== false ? 'checked' : ''}>Al dejar de usar esa app, volver a la página en la que estaba</label>
           <p class="muted" style="font-size:12px">Toca una app de las que has usado hace poco para añadirla. Ej.: <i>League of Legends</i> para TFT, <i>obs64</i> para OBS.</p>
           <div class="row2"><button class="pick" data-add>＋ Nueva página</button><button class="pick primary" data-save>Guardar</button></div>`;
       };
       let autoBackDraft = layout.autoBack !== false;
-      body.addEventListener('change', e => { if (e.target.name === 'autoBack') autoBackDraft = e.target.checked; });
+      body.addEventListener('change', e => {
+        if (e.target.name === 'autoBack') autoBackDraft = e.target.checked;
+        if (e.target.name === 'mask') { const p = draft[+e.target.closest('.pg-row').dataset.i]; p.mask = e.target.value ? { id: e.target.value, cfg: (p.mask && p.mask.id === e.target.value && p.mask.cfg) || {} } : undefined; }
+      });
       body.addEventListener('input', e => {
-        const row = e.target.closest('.pg-row'); if (!row) return;
+        const row = e.target.closest('.pg-row'); if (!row || e.target.name === 'mask') return;
         draft[+row.dataset.i][e.target.name] = e.target.value;
       });
       body.addEventListener('click', e => {
@@ -446,6 +477,7 @@
     if (act === 'add') openAdd();
     if (act === 'theme') openThemes();
     if (act === 'rest') openRestSettings();
+    if (act === 'auto') openAutomations();
     if (act === 'pages') openPages();
     if (act === 'fullscreen') toggleFullscreen();
     if (act === 'server' && window.OffDeckApp) window.OffDeckApp.changeServer();
@@ -801,7 +833,7 @@
     es = new EventSource('/api/stream' + (token ? '?k=' + encodeURIComponent(token) : ''));
     es.addEventListener('hello', e => { const d = JSON.parse(e.data); setConn({ online: true, pc: d.pc, version: d.version }); });
     es.addEventListener('ping', () => { if (!conn.online) setConn({ online: true }); });
-    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord', 'temps', 'focus', 'tftrank', 'notifs', 'prios', 'obsclip', 'prior', 'hoi']) {
+    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord', 'temps', 'focus', 'tftrank', 'notifs', 'prios', 'obsclip', 'prior', 'hoi', 'auto', 'autostate']) {
       es.addEventListener(ev, e => emit(ev, JSON.parse(e.data)));
     }
     es.addEventListener('layout', e => {
@@ -866,6 +898,130 @@
   let offiPanelMode = 'offdeck';
   let offiPetType = 'robot';
   const OFFI_PETS = ['robot','ghost','fox','cat','slime','dragon','penguin','frog','owl'];
+  // ---------- Automatizaciones: lo que toca a la pantalla (página, tema, reposo, avisos) ----------
+  let autoTheme = null;
+  on('autostate', st => { const t = st && st.theme; if (t !== autoTheme) { autoTheme = t; if (layout) applyTheme(autoTheme || layout.theme); } });
+  on('auto', f => {
+    if (!f || Date.now() - (f.t || 0) > 30000 || !layout) return;
+    if (f.theme !== undefined && f.theme) { autoTheme = f.theme; applyTheme(f.theme); }
+    if (f.page) { const i = layout.pages.findIndex(p => p.id === f.page); if (i >= 0 && i !== curPage && !editing) goPage(i); }
+    if (f.rest && !restOn) setTimeout(enterRest, 500);
+    if (f.toast) toast('⚡ ' + f.toast);
+  });
+  const TRIGGERS = [['time', '🕒 A una hora'], ['app-open', '▶️ Al abrir una app'], ['app-close', '⏹️ Al dejar de usar una app'], ['music-start', '🎵 Al empezar a sonar música'], ['music-stop', '🔇 Al parar la música'],
+    ['temp-high', '🌡️ Temperatura alta'], ['cpu-high', '🔥 CPU muy cargada'], ['focus-done', '🍅 Al terminar un bloque de Pomodoro'], ['tft-game', '♟️ Al terminar una partida de TFT'], ['notif', '🔔 Al llegar una notificación'], ['start', '💻 Al encender el PC']];
+  const AUTO_ACTIONS = [['page', 'Ir a página'], ['theme', 'Cambiar tema'], ['rest', 'Activar modo reposo'], ['notify', 'Aviso en pantalla'], ['say', 'Que OFFI diga algo'], ['brightness', 'Brillo del monitor'],
+    ['app', 'Abrir app'], ['url', 'Abrir web'], ['media', 'Música'], ['audio', 'Salida de audio'], ['discord', 'Discord'], ['obs', 'OBS'], ['window', 'Ventanas'], ['keys', 'Atajo de teclado'], ['webhook', 'Petición web / luces'], ['wait', 'Esperar'], ['system', 'Bloquear / suspender']];
+  const AUTO_TEMPLATES = [
+    { name: 'Modo noche a las 23:00', trigger: { type: 'time', at: '23:00' }, actions: [{ type: 'theme', theme: 'minimal-negro' }, { type: 'brightness', level: 30 }, { type: 'say', text: 'Ya es tarde… ¡a descansar pronto! 🌙' }] },
+    { name: 'Buenos días a las 9:00', trigger: { type: 'time', at: '09:00' }, actions: [{ type: 'theme', theme: 'noche' }, { type: 'brightness', level: 80 }] },
+    { name: 'Al abrir TFT, modo partida', trigger: { type: 'app-open', app: 'TFTClient' }, actions: [{ type: 'notify', text: 'Modo partida activado' }] },
+    { name: 'Música en Spotify → página de música', trigger: { type: 'music-start', source: 'spotify' }, actions: [] },
+    { name: 'Aviso si la CPU pasa de 90 °C', trigger: { type: 'temp-high', what: 'cpu', limit: 90 }, actions: [{ type: 'notify', text: '¡La CPU está muy caliente!' }, { type: 'say', text: '¡Me estoy cociendo! 🥵' }] },
+  ];
+  function triggerFields(t) {
+    const v = k => esc2(t[k] ?? '');
+    if (t.type === 'time') return `<label>Hora<input name="t_at" type="time" value="${v('at') || '09:00'}"></label>`;
+    if (t.type === 'app-open' || t.type === 'app-close') return `<label>App<input name="t_app" value="${v('app')}" placeholder="Ej.: TFTClient, Discord, obs64" list="fgList"></label><datalist id="fgList">${recentFg.map(n => `<option value="${esc2(n)}">`).join('')}</datalist>`;
+    if (t.type === 'music-start') return `<label>Fuente<select name="t_source">${[['any', 'Cualquiera'], ['spotify', 'Spotify'], ['youtube', 'YouTube (navegador)']].map(([k, n]) => `<option value="${k}" ${t.source === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    if (t.type === 'temp-high') return `<div class="two"><label>De<select name="t_what">${[['any', 'CPU o gráfica'], ['cpu', 'CPU'], ['gpu', 'Gráfica']].map(([k, n]) => `<option value="${k}" ${t.what === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Más de (°C)<input name="t_limit" type="number" min="40" max="110" value="${v('limit') || 85}"></label></div>`;
+    if (t.type === 'cpu-high') return `<div class="two"><label>Más del (%)<input name="t_limit" type="number" min="30" max="100" value="${v('limit') || 90}"></label><label>Durante (s)<input name="t_secs" type="number" min="5" max="600" value="${v('secs') || 30}"></label></div>`;
+    if (t.type === 'tft-game') return `<label>Solo si quedo en el top<select name="t_max">${[['', 'Siempre'], ['1', 'Top 1'], ['4', 'Top 4']].map(([k, n]) => `<option value="${k}" ${String(t.max || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    if (t.type === 'notif') return `<label>De la app (opcional)<input name="t_app" value="${v('app')}" placeholder="WhatsApp, Discord…"></label>`;
+    return '';
+  }
+  const esc2 = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function actionFields(a, data) {
+    if (a.type === 'theme') return `<select name="theme">${THEMES.concat((layout.myThemes || []).map(t => ['custom:' + t.id, t.name])).map(([k, n]) => `<option value="${esc2(k)}" ${a.theme === k ? 'selected' : ''}>${esc2(n)}</option>`).join('')}</select>`;
+    if (a.type === 'rest') return '<small class="muted">Pone el reloj grande con fotos</small>';
+    if (a.type === 'notify' || a.type === 'say') return `<input name="text" value="${esc2(a.text || '')}" maxlength="80" placeholder="${a.type === 'say' ? 'Lo que dirá OFFI' : 'Texto del aviso'}">`;
+    if (a.type === 'brightness') return `<input name="level" type="number" min="0" max="100" value="${esc2(a.level ?? 50)}"> <small class="muted">% (monitores compatibles)</small>`;
+    return window.OD.steps.fields(a, data);
+  }
+  function readAction(type, box, data) {
+    const v = n => { const e = box.querySelector(`[name="${n}"]`); return e ? e.value.trim() : ''; };
+    if (type === 'theme') return { type, theme: v('theme') };
+    if (type === 'rest') return { type };
+    if (type === 'notify' || type === 'say') { if (!v('text')) throw new Error('Escribe el texto'); return { type, text: v('text') }; }
+    if (type === 'brightness') return { type, level: Math.max(0, Math.min(100, +v('level') || 0)) };
+    return window.OD.steps.read(type, box, data);
+  }
+  async function openAutomations() {
+    let rules = [];
+    try { rules = await api('/api/automations'); } catch (err) { return toast(err.message); }
+    const data = { apps: null, outputs: null, pages: layout.pages.map(p => ({ id: p.id, name: p.name })) };
+    api('/api/apps').then(x => { data.apps = x; }).catch(() => { data.apps = []; });
+    api('/api/outputs').then(x => { data.outputs = Array.isArray(x) ? x : []; }).catch(() => { data.outputs = []; });
+    const store = async () => { try { rules = await api('/api/automations', { method: 'PUT', body: JSON.stringify(rules) }); } catch (err) { toast(err.message); } };
+    const describe = r => { const t = TRIGGERS.find(x => x[0] === r.trigger.type); return (t ? t[1] : '') + (r.trigger.at ? ' ' + r.trigger.at : '') + (r.trigger.app ? ' · ' + r.trigger.app : '') + ` → ${r.actions.length} acción${r.actions.length === 1 ? '' : 'es'}`; };
+    openSheet('Automatizaciones', body => {
+      body.classList.add('form');
+      const list = () => {
+        body.innerHTML = `<p class="muted">«Cuando pase esto, haz aquello». Off Deck las vigila aunque no estés mirando la tablet.</p>
+          <div class="au-list">${rules.map((r, i) => `<div class="au-item${r.on ? '' : ' off'}"><label class="au-sw"><input type="checkbox" data-tog="${i}" ${r.on ? 'checked' : ''}><i></i></label><div class="au-txt" data-edit="${i}"><b>${esc2(r.name)}</b><small>${esc2(describe(r))}</small></div><button class="pick" data-test="${i}" title="Probar ahora">▶</button></div>`).join('') || '<p class="muted">Aún no tienes ninguna.</p>'}</div>
+          <button class="pick primary" data-new>＋ Nueva automatización</button>
+          <p class="muted" style="margin-top:14px">Ideas para empezar:</p><div class="pg-chips">${AUTO_TEMPLATES.map((t, i) => `<button class="chip" data-tpl="${i}">＋ ${esc2(t.name)}</button>`).join('')}</div>`;
+      };
+      const edit = (idx, seed) => {
+        const r = seed || JSON.parse(JSON.stringify(rules[idx]));
+        const paint = () => {
+          body.innerHTML = `<form class="btn-form au-form" onsubmit="return false">
+            <label>Nombre<input name="name" value="${esc2(r.name || '')}" maxlength="60" placeholder="Ej.: Modo noche"></label>
+            <label>Cuando…<select name="ttype">${TRIGGERS.map(([k, n]) => `<option value="${k}" ${r.trigger.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+            <div class="au-trig">${triggerFields(r.trigger)}</div>
+            <div class="lbl">Solo estos días <small class="muted">(ninguno = todos)</small><div class="au-days">${['D', 'L', 'M', 'X', 'J', 'V', 'S'].map((d, i) => `<label><input type="checkbox" name="day" value="${i}" ${(r.days || []).includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</div></div>
+            <div class="lbl">…haz esto
+            <ol class="steps">${r.actions.map((a, i) => `<li data-i="${i}"><div class="st-head"><select name="stype">${AUTO_ACTIONS.map(([k, n]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select><span class="acts"><button type="button" data-sup="${i}">↑</button><button type="button" data-sdel="${i}">✕</button></span></div><div class="st-val">${actionFields(a, data)}</div></li>`).join('')}</ol>
+            <button type="button" class="pick" data-sadd>＋ Añadir acción</button></div>
+            <div class="row2">${idx != null ? '<button type="button" class="pick danger" data-del>Borrar</button>' : ''}<button type="button" class="pick" data-back>Cancelar</button><button type="button" class="pick primary" data-save>Guardar</button></div></form>`;
+        };
+        const sync = () => {
+          const f = body.querySelector('form'); if (!f) return;
+          r.name = f.elements.name.value.trim();
+          const t = { type: f.ttype.value };
+          f.querySelectorAll('.au-trig [name^="t_"]').forEach(x => { if (x.value !== '') t[x.name.slice(2)] = x.type === 'number' ? +x.value : x.value; });
+          r.trigger = t;
+          r.days = [...f.querySelectorAll('[name=day]:checked')].map(x => +x.value);
+          f.querySelectorAll('.steps > li').forEach(li => { const i = +li.dataset.i; try { r.actions[i] = readAction(li.querySelector('[name=stype]').value, li, data); } catch { r.actions[i] = { ...r.actions[i], type: li.querySelector('[name=stype]').value }; } });
+        };
+        body.onchange = e => {
+          if (e.target.name === 'ttype') { sync(); r.trigger = { type: e.target.value }; paint(); }
+          else if (e.target.name === 'stype') { sync(); r.actions[+e.target.closest('li').dataset.i] = { type: e.target.value }; paint(); }
+        };
+        body.onclick = async e => {
+          const b = e.target.closest('button'); if (!b || !body.querySelector('.au-form')) return;
+          const d = b.dataset;
+          if (d.back != null) { body.onclick = listClick; body.onchange = null; return list(); }
+          sync();
+          if (d.sadd != null) { r.actions.push({ type: 'notify', text: '' }); return paint(); }
+          if (d.sdel != null) { r.actions.splice(+d.sdel, 1); return paint(); }
+          if (d.sup != null) { const i = +d.sup; if (i > 0) [r.actions[i - 1], r.actions[i]] = [r.actions[i], r.actions[i - 1]]; return paint(); }
+          if (d.del != null) { rules.splice(idx, 1); await store(); body.onclick = listClick; body.onchange = null; return list(); }
+          if (d.save != null) {
+            try { body.querySelectorAll('.steps > li').forEach(li => { r.actions[+li.dataset.i] = readAction(li.querySelector('[name=stype]').value, li, data); }); }
+            catch (err) { return toast(err.message); }
+            if (!r.name) r.name = (TRIGGERS.find(x => x[0] === r.trigger.type) || ['', 'Automatización'])[1].replace(/^\S+\s/, '');
+            if (!r.actions.length) return toast('Añade al menos una acción');
+            if (idx == null) rules.push({ ...r, id: 'a' + Date.now(), on: true }); else rules[idx] = r;
+            await store(); body.onclick = listClick; body.onchange = null; list(); toast('✔ Automatización guardada');
+          }
+        };
+        paint();
+      };
+      const listClick = async e => {
+        const t = e.target;
+        if (t.dataset.tog != null) { rules[+t.dataset.tog].on = t.checked; await store(); return list(); }
+        const b = t.closest('[data-new],[data-edit],[data-test],[data-tpl]'); if (!b) return;
+        if (b.dataset.new != null) return edit(null, { name: '', trigger: { type: 'time', at: '09:00' }, days: [], actions: [{ type: 'notify', text: '' }] });
+        if (b.dataset.edit != null) return edit(+b.dataset.edit);
+        if (b.dataset.tpl != null) { const tp = JSON.parse(JSON.stringify(AUTO_TEMPLATES[+b.dataset.tpl])); if (tp.trigger.type === 'music-start' && !tp.actions.length) tp.actions = [{ type: 'page', page: layout.pages[0].id }]; return edit(null, { days: [], ...tp }); }
+        if (b.dataset.test != null) { try { await api('/api/automations/test', { method: 'POST', body: JSON.stringify({ id: rules[+b.dataset.test].id }) }); toast('▶ Probada'); } catch (err) { toast(err.message); } }
+      };
+      body.onclick = listClick;
+      list();
+    });
+  }
+
   // ---------- Modo reposo: reloj grande, fotos y tiempo cuando nadie toca la pantalla ----------
   let restTimer = 0, restOn = false, restPhotoTimer = 0, restClockTimer = 0;
   const restCfg = () => ({ on: false, minutes: 5, photos: true, ...(layout && layout.rest || {}) });

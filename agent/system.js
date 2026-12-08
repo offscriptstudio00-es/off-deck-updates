@@ -280,6 +280,7 @@ sys.latest = function (key, makeCmd) {
 sys.state.temps = { cpu: null, gpu: null, source: '', max: { cpu: null, gpu: null } };
 function parseLhm(root) {
   let cpu = null, gpu = null, cpuCores = [];
+  const ex = { cpuMhz: [], gpuMhz: null, gpuLoad: null, vram: null, fan: null, cpuW: null, gpuW: null };
   (function walk(n, hw) {
     const img = String(n.ImageURL || '').toLowerCase(), text = String(n.Text || '');
     if (/cpu|intel\.png|amd\.png/.test(img) && n.Children && n.Children.length) hw = 'cpu';
@@ -292,10 +293,20 @@ function parseLhm(root) {
         if (hw === 'gpu' && (gpu == null || /core|gpu$/i.test(text))) { if (/hot ?spot|memory/i.test(text) && gpu != null) {} else gpu = v; }
       }
     }
+    // Extras para las máscaras: frecuencias, carga de la gráfica, VRAM, ventilador y consumo
+    const sid = String(n.SensorId || ''), val = parseFloat(String(n.Value || '').replace(',', '.'));
+    if (!(n.Children && n.Children.length) && Number.isFinite(val)) {
+      if (/\/clock\//.test(sid) || / MHz$/.test(String(n.Value))) { if (hw === 'cpu' && /core #?\d/i.test(text)) ex.cpuMhz.push(val); if (hw === 'gpu' && /core/i.test(text)) ex.gpuMhz = val; }
+      else if (/\/load\//.test(sid) || / %$/.test(String(n.Value))) { if (hw === 'gpu' && /^gpu core$/i.test(text)) ex.gpuLoad = val; if (hw === 'gpu' && /memory$/i.test(text) && !/controller/i.test(text)) ex.vram = val; }
+      else if (/\/fan\//.test(sid) || / RPM$/.test(String(n.Value))) { if (val > 0 && ex.fan == null) ex.fan = val; }
+      else if (/\/power\//.test(sid) || / W$/.test(String(n.Value))) { if (hw === 'cpu' && /package/i.test(text)) ex.cpuW = val; if (hw === 'gpu' && /package|gpu power|board/i.test(text) && ex.gpuW == null) ex.gpuW = val; }
+    }
     for (const c of n.Children || []) walk(c, hw);
   })(root, '');
   if (cpu == null && cpuCores.length) cpu = Math.max(...cpuCores);
-  return { cpu, gpu };
+  const extra = { ...ex, cpuMhz: ex.cpuMhz.length ? Math.round(ex.cpuMhz.reduce((a, b) => a + b, 0) / ex.cpuMhz.length) : null };
+  for (const k of Object.keys(extra)) if (typeof extra[k] === 'number') extra[k] = Math.round(extra[k]);
+  return { cpu, gpu, extra };
 }
 async function readTemps() {
   let t = { cpu: null, gpu: null, source: '' };
@@ -303,12 +314,21 @@ async function readTemps() {
     const r = await fetch('http://127.0.0.1:8085/data.json', { signal: AbortSignal.timeout(1500) });
     if (r.ok) { t = { ...parseLhm(await r.json()), source: 'LibreHardwareMonitor' }; }
   } catch {}
-  if (t.gpu == null && IS_WIN && nvidiaOk !== false) {
-    t.gpu = await new Promise(res => execFile('nvidia-smi', ['--query-gpu=temperature.gpu', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 4000 }, (err, out) => {
+  if ((t.gpu == null || !t.extra || t.extra.gpuLoad == null) && IS_WIN && nvidiaOk !== false) {
+    const nv = await new Promise(res => execFile('nvidia-smi', ['--query-gpu=temperature.gpu,utilization.gpu,clocks.gr,memory.used,memory.total,power.draw,fan.speed', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 4000 }, (err, out) => {
       if (err) { nvidiaOk = false; return res(null); }
-      nvidiaOk = true; const v = parseFloat(out); res(Number.isFinite(v) ? v : null);
+      nvidiaOk = true; res(String(out).split('\n')[0].split(',').map(x => parseFloat(x)));
     }));
-    if (t.gpu != null && !t.source) t.source = 'NVIDIA';
+    if (nv) {
+      const [temp, load, mhz, mu, mt, w] = nv;
+      if (t.gpu == null && Number.isFinite(temp)) t.gpu = temp;
+      t.extra = t.extra || { cpuMhz: null, gpuMhz: null, gpuLoad: null, vram: null, fan: null, cpuW: null, gpuW: null };
+      if (t.extra.gpuLoad == null && Number.isFinite(load)) t.extra.gpuLoad = Math.round(load);
+      if (t.extra.gpuMhz == null && Number.isFinite(mhz)) t.extra.gpuMhz = Math.round(mhz);
+      if (t.extra.vram == null && mt > 0) t.extra.vram = Math.round(100 * mu / mt);
+      if (t.extra.gpuW == null && Number.isFinite(w)) t.extra.gpuW = Math.round(w);
+      if (!t.source) t.source = 'NVIDIA';
+    }
   }
   const max = sys.state.temps.max;
   const day = new Date().toDateString();
