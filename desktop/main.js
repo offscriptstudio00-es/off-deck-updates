@@ -302,7 +302,7 @@ ipcMain.handle('offi:toggle', () => { offiVisible = !offiVisible; postAgent('/ap
 ipcMain.handle('offi:set-mode', (_e, mode) => setOffiMode(mode));
 ipcMain.handle('offi:get-mode', () => offiMode);
 ipcMain.handle('offi:get-pet', () => offiPet);
-ipcMain.handle('offi:set-pet', async (_e, type) => { offiPet = ['robot','ghost','fox'].includes(type) ? type : 'robot'; writeDisplaySettings({ offiPet }); await postAgent('/api/offi', { mode: offiMode, visible: offiVisible, pet: offiPet }).catch(() => {}); if (offiWindow && !offiWindow.isDestroyed()) offiWindow.webContents.send('offi:pet', offiPet); for (const win of displayWindows.values()) if (!win.isDestroyed()) win.webContents.send('offi:pet', offiPet); return offiPet; });
+ipcMain.handle('offi:set-pet', async (_e, type) => { offiPet = ['robot','ghost','fox','cat','slime','dragon','penguin','frog','owl'].includes(type) ? type : 'robot'; writeDisplaySettings({ offiPet }); await postAgent('/api/offi', { mode: offiMode, visible: offiVisible, pet: offiPet }).catch(() => {}); if (offiWindow && !offiWindow.isDestroyed()) offiWindow.webContents.send('offi:pet', offiPet); for (const win of displayWindows.values()) if (!win.isDestroyed()) win.webContents.send('offi:pet', offiPet); return offiPet; });
 ipcMain.on('offi:move', (_e, x, y) => { if (offiWindow && !offiWindow.isDestroyed() && Number.isFinite(x) && Number.isFinite(y)) offiWindow.setPosition(Math.round(x), Math.round(y)); });
 ipcMain.on('offi:reaction', (_e, action) => { if (offiWindow && !offiWindow.isDestroyed()) offiWindow.webContents.send('offi:motion', ['happy','dance','sleep','idle'].includes(action) ? action : 'happy'); });
 ipcMain.handle('displays:list', () => getDisplays());
@@ -379,7 +379,7 @@ app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('com.offscript.offdeck');
   ensureUserData();
   const savedSettings = readDisplaySettings();
-  offiPet = ['robot','ghost','fox'].includes(savedSettings.offiPet) ? savedSettings.offiPet : 'robot';
+  offiPet = ['robot','ghost','fox','cat','slime','dragon','penguin','frog','owl'].includes(savedSettings.offiPet) ? savedSettings.offiPet : 'robot';
   mouseLockEnabled = savedSettings.mouseLockEnabled === true;
   offiMode = savedSettings.offiMode === 'desktop' ? 'desktop' : 'offdeck';
   try { await startAgent(); } catch (e) { logAgent(e.stack || e.message); }

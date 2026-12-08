@@ -1,5 +1,14 @@
 # Off Deck — novedades
 
+## 1.10.0
+- **Modo reposo**: si nadie toca la pantalla durante un rato, aparece un reloj grande con tus fotos pasando suavemente y el tiempo; al tocar vuelves al panel. Se configura en el menú → **Reposo**, donde también se puede probar.
+- **Notificaciones**: nuevo widget con los avisos de Windows (WhatsApp, Discord, correo, Telegram…), con icono, remitente y hace cuánto llegó. Opciones para ocultar el texto de los mensajes y para mostrar un aviso flotante.
+- **Hoy**: widget con saludo, fecha, el tiempo, las citas de hoy, tus 3 prioridades, los minutos de concentración y las partidas de TFT del día.
+- **Prioridades**: lista corta con prioridad alta, media o baja (toca la etiqueta para cambiarla) y proyecto con #etiqueta. Las tareas hechas se tachan y desaparecen a los 2 días. Se comparte entre la tablet y las pantallas.
+- **Clip de OBS**: botón 🎬 Clip que guarda los últimos segundos con el búfer de repetición de OBS (si está apagado, lo enciende). También disponible como paso de macro.
+- **Ventanas**: widget para mandar la ventana que estabas usando al otro monitor, ponerla a la izquierda o a la derecha, maximizarla, minimizarla, centrarla, cerrarla (con confirmación) o mostrar el escritorio. Siempre actúa sobre tu última ventana, no sobre Off Deck. También disponible como paso de macro.
+- **6 mascotas nuevas**: Miau (gato), Blub (slime), Drako (dragón), Polo (pingüino), Croac (rana) y Nok (búho). Se eligen en Pet Studio o, en la tablet, desde la ficha de OFFI.
+
 ## 1.9.3
 - **Rango TFT con el cliente nuevo**: el cliente nuevo de TFT no tiene la API local que tenía el de League, así que el rango, los LP y las últimas partidas se consultan ahora en MetaTFT con tu Riot ID. Off Deck intenta sacar el Riot ID y la región del lanzador de Riot; si no lo consigue, el widget te los pide una vez. Se actualiza cada 3 minutos mientras TFT está abierto, y OFFI sigue reaccionando a cada partida nueva.
 - En el diagnóstico ya no aparece "powershell" como programa de Riot.

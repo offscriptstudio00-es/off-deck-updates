@@ -389,6 +389,84 @@
     },
   };
 
+  // ======================= VENTANAS =======================
+  // Actúa sobre la última ventana que usaste en el PC (no sobre Off Deck)
+  W.windows = {
+    name: 'Ventanas', desc: 'Mueve la ventana activa a otro monitor, a un lado o maximízala', size: [3, 2], min: [2, 1],
+    create(el, cfg, ctx) {
+      el.classList.add('wm');
+      const OPS = [['next', '⇆', 'Otro monitor'], ['left', '◧', 'Izquierda'], ['right', '◨', 'Derecha'], ['max', '⬚', 'Maximizar'], ['min', '▁', 'Minimizar'], ['center', '⊡', 'Centrar'], ['desktop', '🖥️', 'Escritorio'], ['close', '✕', 'Cerrar']];
+      el.innerHTML = `<div class="wm-app">Ventana: <b>–</b></div><div class="wm-grid">${OPS.map(([op, i, t]) => `<button data-op="${op}" title="${t}"><span>${i}</span><small>${t}</small></button>`).join('')}</div>`;
+      const off = ctx.on('fg', d => { if (d && d.name && !/^(off ?deck|electron|explorer)$/i.test(d.name)) el.querySelector('.wm-app b').textContent = d.name; });
+      el.onclick = e => {
+        const b = e.target.closest('[data-op]'); if (!b || editing()) return;
+        const go = () => post(ctx, '/api/window', { op: b.dataset.op }).then(r => { if (r && r.title) el.querySelector('.wm-app b').textContent = r.title; }).catch(err => ctx.toast(err.message));
+        if (b.dataset.op === 'close') confirmTap(b, '¿Cerrar?', go); else go();
+      };
+      return { destroy: off };
+    },
+  };
+
+  // ======================= NOTIFICACIONES =======================
+  W.notifs = {
+    name: 'Notificaciones', desc: 'Los avisos de Windows (WhatsApp, Discord, correo…) en la tablet', size: [4, 3], min: [2, 2],
+    fields: [{ key: 'hideText', label: 'Ocultar el texto de los mensajes (solo app y remitente)', type: 'checkbox' }, { key: 'toast', label: 'Avisar también con un aviso flotante', type: 'checkbox' }],
+    create(el, cfg, ctx) {
+      el.classList.add('nt');
+      let seen = null;
+      const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : new Date(t).toLocaleDateString('es-ES'); };
+      let last = null;
+      const render = d => {
+        if (!d) return; last = d;
+        if (d.error && !(d.items || []).length) { el.innerHTML = `<p class="hint">${esc(d.error)}</p>`; return; }
+        const items = (d.items || []).slice(0, 12);
+        if (seen != null && cfg.toast) { const nw = items.filter(n => n.id > seen); if (nw.length) ctx.toast(`🔔 ${nw[0].app}: ${nw[0].title}`); }
+        seen = items.length ? Math.max(...items.map(n => n.id)) : (seen || 0);
+        el.innerHTML = items.length ? `<div class="nt-list">${items.map(n => `<div class="nt-item"><span class="nt-ico">${esc(n.icon || '🔔')}</span><div class="nt-txt"><b>${esc(n.title || n.app)}</b>${!cfg.hideText && n.body ? `<span>${esc(n.body)}</span>` : ''}<small>${esc(n.app)} · ${ago(n.at)}</small></div></div>`).join('')}</div>`
+          : '<div class="empty"><span class="w-ico">🔔</span><small class="muted">Sin notificaciones</small></div>';
+      };
+      const off = ctx.on('notifs', render);
+      const id = setInterval(() => { if (last) { const keep = cfg.toast; cfg.toast = false; render(last); cfg.toast = keep; } }, 60000);   // refresca "hace X min"
+      return { destroy: () => { off(); clearInterval(id); } };
+    },
+  };
+
+  // ======================= PRIORIDADES =======================
+  W.prios = {
+    name: 'Prioridades', desc: 'Lista corta de lo importante, con prioridad y proyecto', size: [4, 3], min: [2, 2],
+    create(el, cfg, ctx) {
+      el.classList.add('pr');
+      let list = [];
+      const P = { 1: 'Alta', 2: 'Media', 3: 'Baja' };
+      const paint = () => {
+        const open = list.filter(t => !t.done).sort((a, b) => a.prio - b.prio || a.at - b.at), done = list.filter(t => t.done).slice(0, 3);
+        el.innerHTML = `<form class="pr-add"><input name="t" placeholder="Añadir… (#proyecto)" maxlength="80" autocomplete="off"><button aria-label="Añadir">＋</button></form>
+          <ul class="pr-list">${open.map(t => `<li class="p${t.prio}" data-id="${t.id}"><button class="pr-chk" aria-label="Hecho"></button><span class="pr-t">${esc(t.text)}${t.project ? ` <em>#${esc(t.project)}</em>` : ''}</span><button class="pr-p" title="Cambiar prioridad">${P[t.prio]}</button></li>`).join('')}
+          ${done.map(t => `<li class="done" data-id="${t.id}"><button class="pr-chk on" aria-label="Deshacer"></button><span class="pr-t">${esc(t.text)}</span><button class="pr-del" aria-label="Borrar">✕</button></li>`).join('')}
+          ${!list.length ? '<li class="pr-empty muted">Nada pendiente 🎉</li>' : ''}</ul>`;
+      };
+      const save = l => ctx.api('/api/prios', { method: 'PUT', body: JSON.stringify(l) }).catch(err => ctx.toast(err.message));
+      const off = ctx.on('prios', l => { list = Array.isArray(l) ? l : []; if (!el.contains(document.activeElement) || document.activeElement.name !== 't') paint(); });
+      el.addEventListener('submit', e => {
+        e.preventDefault(); if (editing()) return;
+        let text = e.target.t.value.trim(); if (!text) return;
+        const m = text.match(/#([\wáéíóúñ-]+)/i); const project = m ? m[1] : '';
+        text = text.replace(/#[\wáéíóúñ-]+/i, '').trim() || project;
+        list.push({ id: Date.now(), text, project, prio: 2, done: false, at: Date.now() }); paint(); save(list);
+        el.querySelector('[name=t]').focus();
+      });
+      el.addEventListener('click', e => {
+        const b = e.target.closest('button'); const li = e.target.closest('li[data-id]'); if (!b || !li || editing()) return;
+        const t = list.find(x => String(x.id) === li.dataset.id); if (!t) return;
+        if (b.classList.contains('pr-chk')) { t.done = !t.done; t.doneAt = Date.now(); }
+        else if (b.classList.contains('pr-p')) t.prio = t.prio % 3 + 1;
+        else if (b.classList.contains('pr-del')) list = list.filter(x => x !== t);
+        paint(); save(list);
+      });
+      return { destroy: off };
+    },
+  };
+
   // ======================= OBS =======================
   W.obs = {
     name: 'OBS Studio', desc: 'Escenas, grabar, emitir y silenciar micro', size: [4, 3], min: [3, 2],
@@ -410,6 +488,7 @@
           <div class="obs-ctrl">
             <button class="obs-rec${o.recording ? ' on' : ''}" data-op="record">${o.recording ? '■ Parar' : '● Grabar'}</button>
             <button class="obs-stream${o.streaming ? ' on' : ''}" data-op="stream">${o.streaming ? '■ Terminar' : '📡 Emitir'}</button>
+            <button class="obs-clip${o.replay ? ' on' : ''}" data-op="clip" title="${o.replay ? 'Guardar los últimos segundos' : 'Encender el búfer de repetición'}">🎬 Clip</button>
             ${o.inputs.map(i => `<button class="obs-in${i.muted ? ' muted' : ''}" data-input="${esc(i.name)}" title="${esc(i.name)}">${i.kind === 'mic' ? (i.muted ? '🔇' : '🎙️') : (i.muted ? '🔇' : '🔊')}</button>`).join('')}
           </div>`;
       });
@@ -420,6 +499,7 @@
         if (b.dataset.scene) run({ op: 'scene', scene: b.dataset.scene });
         else if (b.dataset.input) run({ op: 'mute', input: b.dataset.input });
         else if (b.dataset.op === 'record') run({ op: 'record' });
+        else if (b.dataset.op === 'clip') post(ctx, '/api/obs', { op: 'clip' }).then(r => { if (r && r.message) ctx.toast(r.message); }).catch(err => ctx.toast(err.message));
         else if (b.dataset.op === 'stream') confirmTap(b, b.classList.contains('on') ? '¿Terminar?' : '¿Emitir?', () => run({ op: 'stream' }));
       };
       return { destroy: off };

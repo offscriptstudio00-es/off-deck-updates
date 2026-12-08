@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.9.3';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.10.0';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -345,6 +345,7 @@
   // Si una página tiene apps asociadas, salta a ella al usar esa app en el PC
   const normName = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   let lastFg = '';
+  on('obsclip', () => toast('🎬 Clip guardado'));
   const recentFg = [];
   let autoFrom = null;
   // Ventanas del propio sistema que no cuentan como "cambiar de app"
@@ -444,6 +445,7 @@
     if (act === 'edit') setEditing(!editing);
     if (act === 'add') openAdd();
     if (act === 'theme') openThemes();
+    if (act === 'rest') openRestSettings();
     if (act === 'pages') openPages();
     if (act === 'fullscreen') toggleFullscreen();
     if (act === 'server' && window.OffDeckApp) window.OffDeckApp.changeServer();
@@ -799,7 +801,7 @@
     es = new EventSource('/api/stream' + (token ? '?k=' + encodeURIComponent(token) : ''));
     es.addEventListener('hello', e => { const d = JSON.parse(e.data); setConn({ online: true, pc: d.pc, version: d.version }); });
     es.addEventListener('ping', () => { if (!conn.online) setConn({ online: true }); });
-    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord', 'temps', 'focus', 'tftrank']) {
+    for (const ev of ['stats', 'media', 'vol', 'mic', 'net', 'calendar', 'notes', 'obs', 'fg', 'comps', 'offi', 'offi-life', 'offi-react', 'discord', 'temps', 'focus', 'tftrank', 'notifs', 'prios', 'obsclip']) {
       es.addEventListener(ev, e => emit(ev, JSON.parse(e.data)));
     }
     es.addEventListener('layout', e => {
@@ -863,7 +865,66 @@
   // OFFI vive dentro del dashboard. En Wi-Fi no depende de que la tablet sea un monitor Windows.
   let offiPanelMode = 'offdeck';
   let offiPetType = 'robot';
-  const OFFI_PETS = ['robot','ghost','fox'];
+  const OFFI_PETS = ['robot','ghost','fox','cat','slime','dragon','penguin','frog','owl'];
+  // ---------- Modo reposo: reloj grande, fotos y tiempo cuando nadie toca la pantalla ----------
+  let restTimer = 0, restOn = false, restPhotoTimer = 0, restClockTimer = 0;
+  const restCfg = () => ({ on: false, minutes: 5, photos: true, ...(layout && layout.rest || {}) });
+  function armRest() {
+    clearTimeout(restTimer);
+    const c = restCfg();
+    if (!c.on || restOn) return;
+    restTimer = setTimeout(() => { if (!editing && sheet.hidden) enterRest(); else armRest(); }, Math.max(1, c.minutes) * 60000);
+  }
+  ['pointerdown', 'keydown', 'wheel'].forEach(ev => addEventListener(ev, () => { if (restOn) exitRest(); else armRest(); }, { capture: true, passive: true }));
+  async function enterRest() {
+    const c = restCfg(); restOn = true;
+    let ov = $('#rest');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'rest'; document.body.appendChild(ov); }
+    ov.innerHTML = '<div class="rest-bg a"></div><div class="rest-bg b"></div><div class="rest-shade"></div><div class="rest-main"><div class="rest-time"></div><div class="rest-date"></div><div class="rest-w"></div></div>';
+    ov.hidden = false; requestAnimationFrame(() => ov.classList.add('on'));
+    const tick = () => { const n = new Date(); ov.querySelector('.rest-time').textContent = n.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); ov.querySelector('.rest-date').textContent = n.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }); };
+    tick(); restClockTimer = setInterval(tick, 5000);
+    const all = layout.pages.flatMap(p => p.widgets);
+    const wcity = (all.find(w => w.type === 'weather' && w.cfg && w.cfg.city) || all.find(w => w.type === 'today' && w.cfg && w.cfg.city) || {}).cfg;
+    if (wcity) api('/api/weather?city=' + encodeURIComponent(wcity.city)).then(w => { const el = ov.querySelector('.rest-w'); if (el) el.textContent = `${Math.round(w.now.temp)}° · ${w.place}`; }).catch(() => {});
+    if (c.photos) {
+      const pw = all.find(w => w.type === 'photos');
+      const q = `w=${pw ? pw.id : 'rest'}${DISPLAY_ID ? '&display=' + encodeURIComponent(DISPLAY_ID) : ''}`;
+      try {
+        const info = await api('/api/photos?' + q);
+        if (info.count) {
+          let i = Math.floor(Math.random() * info.count), front = 'a';
+          const show = () => {
+            const el = ov.querySelector('.rest-bg.' + (front === 'a' ? 'b' : 'a')); if (!el) return;
+            const img = new Image(); img.onload = () => { el.style.backgroundImage = `url("${img.src}")`; el.classList.add('show'); ov.querySelector('.rest-bg.' + front).classList.remove('show'); front = front === 'a' ? 'b' : 'a'; };
+            img.src = `/api/photo?${q}&i=${i++ % info.count}${token ? '&k=' + encodeURIComponent(token) : ''}`;
+          };
+          show(); restPhotoTimer = setInterval(show, 20000);
+        }
+      } catch {}
+    }
+  }
+  function exitRest() {
+    restOn = false; clearInterval(restPhotoTimer); clearInterval(restClockTimer);
+    const ov = $('#rest'); if (ov) { ov.classList.remove('on'); setTimeout(() => { if (!restOn) ov.hidden = true; }, 400); }
+    armRest();
+  }
+  function openRestSettings() {
+    const c = restCfg();
+    openSheet('Modo reposo', body => {
+      body.classList.add('form');
+      body.innerHTML = `<form class="btn-form"><p class="muted">Cuando nadie toca la pantalla, Off Deck muestra un reloj grande con tus fotos y el tiempo. Tócala para volver.</p>
+        <label class="check"><input type="checkbox" name="on" ${c.on ? 'checked' : ''}>Activar el modo reposo</label>
+        <label>Después de<select name="minutes">${[1, 2, 5, 10, 15, 30, 60].map(m => `<option value="${m}" ${c.minutes === m ? 'selected' : ''}>${m} min sin tocarla</option>`).join('')}</select></label>
+        <label class="check"><input type="checkbox" name="photos" ${c.photos ? 'checked' : ''}>Mostrar fotos (de la carpeta del widget Fotos, o de Imágenes)</label>
+        <div class="row2"><button type="button" class="pick" data-try>Probar ahora</button><button class="pick primary">Guardar</button></div></form>`;
+      const f = body.querySelector('form');
+      const read = () => { layout.rest = { on: f.on.checked, minutes: +f.minutes.value, photos: f.photos.checked }; };
+      f.onsubmit = e => { e.preventDefault(); read(); save(); closeSheet(); armRest(); };
+      f.querySelector('[data-try]').onclick = () => { read(); save(); closeSheet(); setTimeout(enterRest, 300); };
+    });
+  }
+
   // ---------- OFFI 2.0: compañero con necesidades, evolución y reacciones ----------
   function mountOffiCompanion() {
     if (DESKTOP_EDITOR || document.getElementById('offi-companion')) return;
@@ -936,6 +997,7 @@
         ${bar('🍪 Comida', life.hunger, 'h')}${bar('⚡ Energía', life.energy, 'e')}${bar('🎈 Diversión', life.fun, 'f')}
         <div class="om-bar xp"><span>⭐ ${life.xp} XP</span><i><b style="width:${Math.max(2, span)}%"></b></i><em>${life.nextXp ? life.nextXp : 'MAX'}</em></div>
         <div class="om-actions"><button data-a="pet">🤚<span>Mimar</span></button><button data-a="feed">🍪<span>Comer</span></button><button data-a="play">⚽<span>Jugar</span></button><button data-a="sleep">${life.sleeping ? '☀️<span>Despertar</span>' : '🌙<span>Dormir</span>'}</button></div>
+        <div class="om-pets">${OFFI_PETS.map(k => `<button data-pet="${k}" class="${k === offiPetType ? 'on' : ''}" aria-label="Mascota ${k}" style="background-image:url(pets/${k}-idle.png)"></button>`).join('')}</div>
         <button class="om-name" data-a="rename">Cambiar nombre</button>`;
     };
     const openMenu = () => {
@@ -947,6 +1009,8 @@
     const closeMenu = () => { menu.hidden = true; };
     menu.addEventListener('click', e => {
       if (e.target.closest('.om-x')) return closeMenu();
+      const pb = e.target.closest('[data-pet]');
+      if (pb) { setPet(pb.dataset.pet); renderMenu(); api('/api/offi', { method: 'POST', body: JSON.stringify({ pet: pb.dataset.pet, mode: offiPanelMode, visible: true }) }).catch(err => toast(err.message)); return; }
       const b = e.target.closest('[data-a]'); if (!b) return;
       closeMenu(); ACTIONS[b.dataset.a]();
     });
@@ -1025,6 +1089,7 @@
     if (!layout) return;
     render();
     mountOffiCompanion();
+    armRest();
     if (DESKTOP_EDITOR) { $('#menuBtn').hidden = true; toolbar.hidden = false; setEditing(true); }
     connectStream();
     keepAwake();
