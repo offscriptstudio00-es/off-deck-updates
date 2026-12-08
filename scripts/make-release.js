@@ -31,12 +31,12 @@ fs.rmSync(stage, { recursive: true, force: true });
 if (r.status !== 0) { console.error('No se pudo crear el zip'); process.exit(1); }
 
 // Notas: el apartado de esta versión en CHANGELOG.md
-const log = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+const log = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8').replace(/\r\n/g, '\n');   // Windows guarda con CRLF
 const m = log.match(new RegExp(`## ${v.replace(/\./g, '\\.')}\\n([\\s\\S]*?)(?=\\n## |$)`));
 const notes = m ? m[1].trim() : `Off Deck ${v}`;
-fs.writeFileSync(path.join(out, 'NOTAS.md'), notes);
+fs.writeFileSync(path.join(rel, `NOTAS-v${v}.md`), notes);   // fuera de la carpeta: es el texto de la Release, no un archivo para descargar
 
 const repo = (pkg.build.publish && pkg.build.publish[0]) || {};
 const url = `https://github.com/${repo.owner}/${repo.repo}/releases/new?tag=v${v}&title=${encodeURIComponent('Off Deck Desktop ' + v)}`;
-console.log(`\nListo. Sube TODO lo que hay en:\n  ${out}\n\nY pega como descripción el contenido de NOTAS.md.\n${url}\n`);
+console.log(`\nListo. Sube TODO lo que hay en:\n  ${out}\n\nY pega como descripción el contenido de release/NOTAS-v${v}.md.\n${url}\n`);
 if (process.platform === 'win32' && !process.env.CI) { spawnSync('explorer.exe', [out]); spawnSync('cmd', ['/c', 'start', '', url]); }

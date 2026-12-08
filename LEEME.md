@@ -26,9 +26,10 @@ OFFI ahora incluye tres mascotas seleccionables (Robo, Glim y Foxy) con spritesh
 En Ajustes → Actualizaciones puedes configurar el repositorio público de GitHub con el formato `usuario/repositorio`. Off Deck comprueba si hay una Release más reciente al abrir la aplicación y permite descargarla e instalarla. Cada Release debe llevar una etiqueta `vX.Y.Z` y adjuntar el paquete `Off-Deck-Desktop-X.Y.Z.zip`. El actualizador está preparado para la edición portable ejecutada desde su carpeta mediante `Abrir Off Deck Desktop.bat`; conserva `node_modules` y los datos de usuario de `%APPDATA%`.
 
 ## Publicar una versión nueva (1.6.0 en adelante)
+Es automático con GitHub Actions:
 1. Sube la versión en `package.json` con `npm version minor` (o `patch`). Así se sincronizan el agente, el panel y la caché.
 2. Añade arriba en `CHANGELOG.md` el apartado `## X.Y.Z` con las novedades.
-3. Doble clic en **Publicar versión.bat**. Crea el instalador, deja todo en `release/subir-vX.Y.Z/` y abre GitHub con la Release ya rellenada.
-4. Arrastra todos los archivos de esa carpeta a la Release, pega `NOTAS.md` como descripción y publícala.
+3. Sube los cambios a `main`. GitHub crea en Windows el instalador y el zip y publica la Release con esas notas en unos 3 minutos (pestaña **Actions**).
 
 Quien tenga Off Deck instalado con el `.exe` recibirá el aviso y se actualizará solo. Las copias portables usan el zip.
+Sin GitHub Actions también se puede publicar a mano con **Publicar versión.bat**.
