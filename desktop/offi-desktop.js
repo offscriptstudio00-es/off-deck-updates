@@ -10,7 +10,7 @@
  function react(action){pet.className='pet '+(action||'idle');bubble.textContent=messages[action]||'¡Hola!';pet.classList.add('talk');clearTimeout(timer);timer=setTimeout(()=>{pet.classList.remove('talk');if(action!=='walk')pet.className='pet idle';},2600);}
  window.offi.onMotion(react);
  // Reacciones de OFFI 2.0 (música, CPU, notas, hambre…) que manda el agente
- function say(msg,anim){const a=['happy','dance','sleep','walk'].includes(anim)?anim:(anim==='eat'?'happy':anim==='sweat'||anim==='sad'?'idle':'happy');pet.className='pet '+a+' talk';bubble.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>{pet.classList.remove('talk');pet.className=life&&life.sleeping?'pet sleep':'pet idle';},3200);}
+ function say(msg,anim){const a=anim==='groove'?'dance':['happy','dance','sleep','walk'].includes(anim)?anim:(anim==='eat'?'happy':anim==='sweat'||anim==='sad'?'idle':'happy');pet.className='pet '+a+' talk';bubble.textContent=msg;clearTimeout(timer);timer=setTimeout(()=>{pet.classList.remove('talk');pet.className=life&&life.sleeping?'pet sleep':'pet idle';},3200);}
  let life=null;
  window.offi.onSay&&window.offi.onSay(r=>r&&say(r.msg,r.anim));
  window.offi.onLife&&window.offi.onLife(l=>{life=l;if(l.sleeping&&!pet.classList.contains('talk'))pet.className='pet sleep';});

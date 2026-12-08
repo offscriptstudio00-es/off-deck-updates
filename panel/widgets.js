@@ -199,6 +199,7 @@
       create(el, cfg) {
         el.innerHTML = '<div class="clock-time"></div><div class="clock-date"></div>';
         const t = el.querySelector('.clock-time'), d = el.querySelector('.clock-date');
+        el.classList.add('clock'); t.classList.toggle('has-sec', !!cfg.seconds);
         const tick = () => {
           const now = new Date();
           t.innerHTML = now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) +
@@ -313,15 +314,16 @@
         body.innerHTML = `<form class="btn-form">
           <label class="check"><input type="checkbox" name="hideVolume" ${cfg.hideVolume ? 'checked' : ''}>Ocultar el volumen</label>
           <label class="check"><input type="checkbox" name="plain" ${cfg.plain ? 'checked' : ''}>Diseño neutro (sin colores de Spotify/YouTube)</label>
+          <label class="check"><input type="checkbox" name="hideCover" ${cfg.hideCover ? 'checked' : ''}>Ocultar siempre la carátula</label>
           <p class="muted">Cuando empiece a sonar…</p>
           <label>Spotify<select name="pageSpotify">${opts(cfg.pageSpotify)}</select></label>
           <label>YouTube (navegador)<select name="pageYoutube">${opts(cfg.pageYoutube)}</select></label>
           <button class="pick primary">Guardar</button></form>`;
         const f = body.querySelector('form');
-        f.onsubmit = async e => { e.preventDefault(); cfg.hideVolume = f.hideVolume.checked; cfg.plain = f.plain.checked; cfg.pageSpotify = f.pageSpotify.value; cfg.pageYoutube = f.pageYoutube.value; await ctx.save(); close(); };
+        f.onsubmit = async e => { e.preventDefault(); cfg.hideVolume = f.hideVolume.checked; cfg.plain = f.plain.checked; cfg.hideCover = f.hideCover.checked; cfg.pageSpotify = f.pageSpotify.value; cfg.pageYoutube = f.pageYoutube.value; await ctx.save(); close(); };
       },
       create(el, cfg, ctx) {
-        el.classList.add('music');
+        el.classList.add('music'); el.classList.toggle('no-cover', !!cfg.hideCover);
         el.innerHTML = `
           <div class="m-bg"></div>
           <div class="m-cover empty"></div>
@@ -343,7 +345,7 @@
           el.querySelector('.m-artist').textContent = m.active ? (m.artist || '') : '';
           el.querySelector('.m-app span').textContent = !m.active ? '' : src === 'youtube' ? 'YouTube · ' + appName(m.app) : appName(m.app);
           const img = m.active && m.cover ? `url("${m.cover}")` : '';
-          cover.style.backgroundImage = img; bg.style.backgroundImage = cfg.plain ? '' : img;
+          cover.style.backgroundImage = img; bg.style.backgroundImage = cfg.plain || cfg.hideCover || src === 'youtube' ? '' : img;
           cover.classList.toggle('empty', !img);
           playing = m.active && m.status === 'Playing';
           play.innerHTML = playing ? ICON.pause : ICON.play;

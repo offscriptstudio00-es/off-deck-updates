@@ -166,9 +166,11 @@ function openDeckEditor(displayId) {
   if (editorWindow && !editorWindow.isDestroyed()) { editorWindow.loadURL(url); editorWindow.show(); editorWindow.focus(); return; }
   editorWindow = new BrowserWindow({
     width: 1440, height: 900, minWidth: 980, minHeight: 680,
-    title: 'Off Deck · Deck Editor', backgroundColor: '#0b0d12', autoHideMenuBar: true,
+    title: 'Off Deck · Deck Editor', backgroundColor: '#0b0d12', autoHideMenuBar: true, ...DARK_FRAME,
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
+  // Barra de título integrada: franja superior para arrastrar la ventana, por encima del panel
+  editorWindow.webContents.on('did-finish-load', () => editorWindow?.webContents.insertCSS('html{padding-top:34px;box-sizing:border-box;background:#0b0d12}body{height:calc(100vh - 34px)!important;min-height:0!important}html::before{content:"Off Deck · Deck Editor";position:fixed;top:0;left:0;right:0;height:34px;padding-left:14px;display:flex;align-items:center;font:600 12px "Segoe UI",system-ui;letter-spacing:.04em;color:#8993a6;background:#0b0d12;-webkit-app-region:drag;z-index:2147483647}').catch(() => {}));
   editorWindow.loadURL(url);
   editorWindow.on('closed', () => { editorWindow = null; });
 }
@@ -258,12 +260,16 @@ function scheduleOffiRoam() {
       offiWindow.setPosition(Math.round(from.x + (to.x - from.x) * eased), Math.round(from.y + (to.y - from.y) * eased), false);
       if (t >= 1) { clearInterval(offiMoveTimer); offiWindow.webContents.send('offi:motion', 'idle'); scheduleOffiRoam(); }
     }, 30);
-  }, 24000 + Math.random() * 24000);
+  }, 90000 + Math.random() * 90000);   // paseos tranquilos: cada 1,5–3 min
 }
+// Ventanas sin el marco blanco de Windows: botones nativos (minimizar, maximizar, cerrar) sobre fondo oscuro
+const DARK_FRAME = process.platform === 'win32'
+  ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#0b0d12', symbolColor: '#9da6b8', height: 34 } }
+  : {};
 function createManager() {
   managerWindow = new BrowserWindow({
     width: 1180, height: 780, minWidth: 900, minHeight: 620,
-    title: 'Off Deck', backgroundColor: '#0b0d12', show: false,
+    title: 'Off Deck', backgroundColor: '#0b0d12', show: false, autoHideMenuBar: true, ...DARK_FRAME,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   managerWindow.loadFile(path.join(__dirname, 'index.html'));

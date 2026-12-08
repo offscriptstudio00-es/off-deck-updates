@@ -1,5 +1,12 @@
 # Off Deck — novedades
 
+## 1.7.0
+- **Discord con la API oficial**: los botones silencian y ensordecen de verdad y muestran el estado real (también si lo cambias desde Discord). Además ves tu canal de voz con los avatares de quien está dentro, que se iluminan en verde cuando hablan. Se conecta una vez desde el PC en los ajustes del widget (Client ID y Client Secret de tu aplicación de Discord). Los atajos de teclado siguen disponibles como alternativa.
+- **Ventanas integradas**: la app de escritorio y el editor ya no tienen la barra blanca de Windows; los botones de minimizar, maximizar y cerrar van sobre fondo oscuro.
+- **OFFI más tranquilo**: respira despacio en lugar de botar, reacciona con un gesto suave, pasea cada uno o dos minutos y comenta la música solo al cambiar de canción. Baile nuevo: se balancea de lado a lado. Con música suena se mece suavemente.
+- **Música**: con YouTube ya no se muestra la carátula, solo título, canal y botones, así no se deforma al encoger el widget. Nueva opción para ocultar la carátula siempre.
+- **Reloj adaptable**: la hora y la fecha se ajustan al ancho y al alto del widget; en tamaños pequeños se oculta la fecha.
+
 ## 1.6.1
 - **Actualizar ya no es a ciegas**: al pulsar *Descargar e instalar* aparece una ventana con la barra de progreso de la descarga y el aviso de que se está instalando. El progreso también se ve en el icono de la barra de tareas.
 - Al volver a abrirse, Off Deck confirma con una notificación que se ha actualizado. Si la actualización no se completó, lo dice y abre la página de descarga del instalador.

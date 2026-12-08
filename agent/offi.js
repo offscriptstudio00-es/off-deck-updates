@@ -18,7 +18,7 @@ const STAGES = [
 let file = null;
 let s = null;
 let lastMedia = { key: '', playing: false };
-let hotSince = 0, lastHotSay = 0, lastNeedSay = 0;
+let hotSince = 0, lastHotSay = 0, lastNeedSay = 0, lastMusicSay = 0;
 
 function defaults() {
   const now = Date.now();
@@ -87,7 +87,7 @@ setInterval(() => {
   tick((now - s.last) / 60000);
   s.last = now;
   const m = mood();
-  if (now - lastNeedSay > 25 * 60000) {
+  if (now - lastNeedSay > 45 * 60000) {
     const say = { hungry: '¿Me das algo de comer? 🍪', tired: 'Tengo sueño…', bored: '¿Jugamos un rato? ⚽' }[m];
     if (say) { lastNeedSay = now; react('need', say, m === 'tired' ? 'sleep' : 'sad'); }
   }
@@ -125,11 +125,13 @@ offi.onMedia = function (m) {
   if (!s || s.sleeping) return;
   const playing = !!(m && m.active && m.status === 'Playing');
   const key = m && m.active ? `${m.title}|${m.artist}` : '';
-  if (playing && (key !== lastMedia.key || !lastMedia.playing)) {
+  // Solo comenta cuando cambia la canción (no al pausar/reanudar) y como mucho cada 3 minutos
+  if (playing && key !== lastMedia.key && Date.now() - lastMusicSay > 3 * 60000) {
+    lastMusicSay = Date.now();
     const src = /spotify/i.test(m.app || '') ? 'spotify' : /chrome|edge|firefox|opera|brave|youtube/i.test(m.app || '') ? 'youtube' : 'other';
-    const msg = key !== lastMedia.key ? `♪ ${String(m.title || 'Temazo').slice(0, 28)}` : '♪ ¡Sigue la música!';
+    const msg = `♪ ${String(m.title || 'Temazo').slice(0, 28)}`;
     s.fun = clamp(s.fun + 2);
-    react('music', msg, 'dance');
+    react('music', msg, 'groove');
     offi.emit('music', { source: src });
   }
   lastMedia = { key, playing };
