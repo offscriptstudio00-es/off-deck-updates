@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.12.1';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.12.2';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -175,6 +175,8 @@
         instances.set('mask:' + p.id, { el: me, api: a });
         const gear = document.createElement('button'); gear.className = 'mask-gear'; gear.textContent = '⚙ Máscara · ' + M.name; pe.appendChild(gear);
         gear.onclick = () => openMaskSettings(p, M);
+        // Los widgets de la página se ponen encima de la máscara, con fondo de cristal
+        for (const w of p.widgets) mount(w, pe);
         continue;
       }
       for (const w of p.widgets) mount(w, pe);
@@ -404,7 +406,7 @@
             <input class="pg-apps" name="apps" value="${String(p.apps || '').replace(/"/g, '&quot;')}" placeholder="Abrir al usar estas apps (opcional, separadas por comas)" aria-label="Apps que abren esta página">
             ${recentFg.length ? `<div class="pg-chips" style="grid-column:1/-1">${recentFg.filter(n => !IGNORE_FG.test(normName(n))).slice(0, 10).map(n => `<button type="button" class="chip" data-chip="${i}" data-app="${n.replace(/"/g, '&quot;')}">＋ ${n.replace(/</g, '&lt;')}</button>`).join('')}</div>` : ''}
             <label class="pg-mask" style="grid-column:1/-1">Diseño<select name="mask">${[['', 'Cuadrícula de widgets'], ...Object.entries(window.MASKS || {}).map(([k, m]) => [k, 'Máscara · ' + m.name])].map(([k, n]) => `<option value="${k}" ${((p.mask && p.mask.id) || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-            ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}${p.mask ? ' (ocultos mientras uses la máscara)' : ''}</small>` : ''}
+            ${p.widgets.length ? `<small class="muted" style="grid-column:1/-1">${p.widgets.length} widget${p.widgets.length > 1 ? 's' : ''}${p.mask ? ' (se ven encima de la máscara)' : ''}</small>` : ''}
           </div>`).join('')}</div>
           <label class="check"><input type="checkbox" name="autoBack" ${layout.autoBack !== false ? 'checked' : ''}>Al dejar de usar esa app, volver a la página en la que estaba</label>
           <p class="muted" style="font-size:12px">Toca una app de las que has usado hace poco para añadirla. Ej.: <i>League of Legends</i> para TFT, <i>obs64</i> para OBS.</p>
