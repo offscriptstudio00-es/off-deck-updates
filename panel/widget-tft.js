@@ -166,6 +166,96 @@
       <path d="M50 30 63 50 50 70 37 50z" fill="${a}" stroke="rgba(255,255,255,.7)" stroke-width="1.5"/>
       ${crown ? `<path d="M30 12 40 22 50 8 60 22 70 12 66 28H34z" fill="${a}" stroke="rgba(255,255,255,.7)" stroke-width="1.5"/>` : ''}</svg>`;
   };
+
+  // ---------- Rango TFT: modo partida, sesión de hoy y estadísticas ----------
+  function liveView(l) {
+    const g = l.gold || 0, inter = Math.min(5, Math.floor(g / 10)), need = inter < 5 ? 10 - (g % 10) : 0;
+    const t = l.time != null ? `${Math.floor(l.time / 60)}:${String(l.time % 60).padStart(2, '0')}` : '';
+    return `<div class="rk-live-v">
+      <div class="lv-gold"><span class="lv-coin"></span><b>${g}</b><small>oro</small></div>
+      <div class="lv-int"><div class="lv-pips">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= inter ? 'on' : ''}"></i>`).join('')}</div>
+        <span>Interés <b>+${inter}</b>${need ? ` · te faltan <b>${need}</b> para +${inter + 1}` : ' · máximo 💰'}</span></div>
+      <div class="lv-row"><span>Nivel <b>${l.level ?? '–'}</b></span>${t ? `<span>⏱ ${t}</span>` : ''}<button class="rk-items">⚔ Objetos</button></div></div>`;
+  }
+  const isToday = t => new Date(t).toDateString() === new Date().toDateString();
+  function dayLine(hist) {
+    const d = hist.filter(g => isToday(g.at));
+    if (!d.length) return '';
+    const lp = d.filter(g => g.lpDelta != null).reduce((a, g) => a + g.lpDelta, 0);
+    const pl = d.filter(g => g.placement), avg = pl.length ? pl.reduce((a, g) => a + g.placement, 0) / pl.length : 0;
+    return `<div class="rk-day">Hoy: <b>${d.length}</b> ${d.length === 1 ? 'partida' : 'partidas'}${d.some(g => g.lpDelta != null) ? ` · <b class="${lp >= 0 ? 'up' : 'down'}">${lp >= 0 ? '+' : ''}${lp} LP</b>` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}</div>`;
+  }
+  function statsOf(games) {
+    const pl = games.filter(g => g.placement);
+    const n = pl.length;
+    const avg = n ? pl.reduce((a, g) => a + g.placement, 0) / n : 0;
+    const top4 = n ? pl.filter(g => g.placement <= 4).length / n : 0, wins = n ? pl.filter(g => g.placement === 1).length / n : 0;
+    let streak = 0, kind = null;
+    for (const g of pl) { const k = g.placement <= 4 ? 'top' : 'bot'; if (kind && k !== kind) break; kind = k; streak++; }
+    return { n, avg, top4, wins, streak, kind };
+  }
+  function lpChart(games) {
+    const pts = games.filter(g => g.lpDelta != null).slice().reverse();
+    if (pts.length < 2) return '<p class="muted">La gráfica de LP aparece cuando haya al menos 2 partidas clasificatorias guardadas.</p>';
+    let acc = 0; const ys = [0, ...pts.map(g => (acc += g.lpDelta))];
+    const W = 320, H = 120, P = 8, min = Math.min(...ys), max = Math.max(...ys), rng = max - min || 1;
+    const x = i => P + i * (W - 2 * P) / (ys.length - 1), y = v => H - P - (v - min) / rng * (H - 2 * P);
+    const line = ys.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+    const z = y(0);
+    return `<svg class="rk-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <line x1="${P}" x2="${W - P}" y1="${z}" y2="${z}" class="zero"/>
+      <path d="${line} L${x(ys.length - 1)} ${z} L${x(0)} ${z}Z" class="area"/><path d="${line}" class="ln"/>
+      ${ys.map((v, i) => i ? `<circle cx="${x(i)}" cy="${y(v)}" r="2.6" class="${pts[i - 1].lpDelta >= 0 ? 'up' : 'down'}"/>` : '').join('')}</svg>
+      <p class="muted" style="margin:4px 0 0">LP ganados y perdidos en las últimas ${pts.length} partidas: <b class="${acc >= 0 ? 'up' : 'down'}">${acc >= 0 ? '+' : ''}${acc}</b></p>`;
+  }
+  function openStats(ctx, r, cfg) {
+    const all = r.history || [];
+    const ranked = all.filter(g => !cfg.queue || cfg.queue === 'RANKED_TFT' ? !g.queue || /RANKED_TFT$|^$/.test(g.queue) || g.placement : g.queue === cfg.queue);
+    const s = statsOf(ranked), d = statsOf(ranked.filter(g => isToday(g.at)));
+    const today = ranked.filter(g => isToday(g.at)), lpToday = today.filter(g => g.lpDelta != null).reduce((a, g) => a + g.lpDelta, 0);
+    const box = (v, t) => `<div class="rk-stat"><b>${v}</b><small>${t}</small></div>`;
+    const pct = v => Math.round(v * 100) + '%';
+    let tilt = '';
+    const lastPl = ranked.filter(g => g.placement).slice(0, 3);
+    if (lastPl.length === 3 && lastPl.every(g => g.placement > 4) && isToday(lastPl[0].at)) tilt = '<p class="rk-tilt">😮‍💨 Llevas 3 seguidas por debajo del 4º. Igual es buen momento para un descanso.</p>';
+    ctx.sheet('Estadísticas de TFT', b => {
+      b.innerHTML = `<div class="rk-sheet">${tilt}<h4 class="rk-h">Hoy</h4>
+        <div class="rk-stats">${box(today.length, 'partidas')}${box((lpToday >= 0 ? '+' : '') + lpToday, 'LP')}${box(d.n ? d.avg.toFixed(1) : '–', 'posición media')}${box(d.n ? pct(d.top4) : '–', 'top 4')}</div>
+        <h4 class="rk-h">Últimas ${s.n} partidas</h4>
+        <div class="rk-stats">${box(s.n ? s.avg.toFixed(1) : '–', 'posición media')}${box(s.n ? pct(s.top4) : '–', 'top 4')}${box(s.n ? pct(s.wins) : '–', 'victorias')}${box(s.streak ? `${s.streak} ${s.kind === 'top' ? '🔥' : '🧊'}` : '–', s.kind === 'top' ? 'racha top 4' : 'racha mala')}</div>
+        ${lpChart(ranked)}
+        ${s.n ? `<div class="rk-dist">${[1, 2, 3, 4, 5, 6, 7, 8].map(p => { const c = ranked.filter(g => g.placement === p).length; return `<div><i style="height:${Math.round(c / Math.max(1, ...[1, 2, 3, 4, 5, 6, 7, 8].map(q => ranked.filter(g => g.placement === q).length)) * 100)}%" class="p${p}"></i><small>${p}º</small><em>${c}</em></div>`; }).join('')}</div>` : ''}
+        <p class="muted">Se guardan las 30 últimas partidas jugadas con Off Deck abierto.</p></div>`;
+    });
+  }
+
+  // ---------- Chuleta de objetos (componentes → objeto completo) ----------
+  function itemPicker(root, ctx, compact) {
+    let first = null;
+    const paint = () => {
+      const d = tftData; if (!d) return;
+      const base = d.items.filter(i => i.kind === 'base');
+      const recipes = d.items.filter(i => i.from && (i.kind === 'full' || i.kind === 'emblem'));
+      const find = (a, b) => recipes.find(r => (r.from[0] === a && r.from[1] === b) || (r.from[0] === b && r.from[1] === a));
+      const sel = first && byId[first];
+      root.innerHTML = `<div class="ti-base">${base.map(i => `<button class="ti-c${first === i.id ? ' on' : ''}" data-c="${esc(i.id)}" title="${esc(i.name)}"><img src="${esc(i.icon)}" alt="${esc(i.name)}"></button>`).join('')}</div>
+        ${sel ? `<div class="ti-res">${base.map(b => { const r = find(first, b.id); return r ? `<button class="ti-r" data-r="${esc(r.id)}" title="${esc(r.name)}"><span><img src="${esc(sel.icon)}"><b>+</b><img src="${esc(b.icon)}"></span><img class="big" src="${esc(r.icon)}"><small>${esc(r.name)}</small></button>` : ''; }).join('')}</div>`
+          : `<p class="muted ti-hint">${recipes.length ? 'Toca un componente para ver qué objetos salen con él' : 'Los datos de este set aún no traen las recetas'}</p>`}`;
+    };
+    root.addEventListener('click', e => {
+      if (editing()) return;
+      const c = e.target.closest('[data-c]'); if (c) { first = first === c.dataset.c ? null : c.dataset.c; paint(); return; }
+      const r = e.target.closest('[data-r]'); if (r) { const it = byId[r.dataset.r]; if (it) ctx.toast(`${it.name}${it.desc ? ': ' + it.desc : ''}`); }
+    });
+    root.innerHTML = '<p class="muted">Cargando objetos…</p>';
+    loadData(ctx).then(paint).catch(err => { root.innerHTML = `<p class="hint">${esc(err.message)}</p>`; });
+  }
+  function openItemSheet(ctx) { ctx.sheet('Objetos de TFT', b => { const d = document.createElement('div'); d.className = 'ti rk-sheet'; b.appendChild(d); itemPicker(d, ctx); }); }
+  window.WIDGETS.tftitems = {
+    name: 'Objetos TFT', desc: 'Chuleta de recetas: toca un componente y te dice qué objetos puedes hacer', size: [4, 3], min: [3, 2],
+    create(el, cfg, ctx) { el.classList.add('ti'); itemPicker(el, ctx); return {}; },
+  };
+
   const QUEUES = [['RANKED_TFT', 'Clasificatoria'], ['RANKED_TFT_DOUBLE_UP', 'Doble'], ['RANKED_TFT_TURBO', 'Hiperrápida']];
   window.WIDGETS.tftrank = {
     name: 'Rango TFT', desc: 'Tu liga, LP y últimas partidas (con el cliente abierto)', size: [3, 3], min: [2, 2],
@@ -176,13 +266,14 @@
         const a = d.accountCfg || {};
         body.innerHTML = `<form class="btn-form">
           <label>Cola<select name="queue">${QUEUES.map(([v, t]) => `<option value="${v}" ${(cfg.queue || 'RANKED_TFT') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          <label class="check"><input type="checkbox" name="noLive" ${cfg.noLive ? 'checked' : ''}>No cambiar al modo partida (oro e interés) cuando estoy jugando</label>
           <p class="muted">Con el cliente nuevo de TFT, el rango se consulta en MetaTFT con tu Riot ID. Off Deck intenta averiguarlo solo; si no lo consigue, escríbelo aquí.</p>
           <div class="two"><label>Riot ID<input name="riotId" placeholder="Nombre#EUW" value="${a.name ? esc(a.name + '#' + a.tag) : ''}"></label>
           <label>Región<select name="platform">${REG.map(([v, t]) => `<option value="${v}" ${(a.platform || 'euw1') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
           <p class="muted rk-msg"></p><button class="pick primary">Guardar</button></form>`;
         const f = body.querySelector('form');
         f.onsubmit = async e => {
-          e.preventDefault(); cfg.queue = f.queue.value; await ctx.save();
+          e.preventDefault(); cfg.queue = f.queue.value; cfg.noLive = f.noLive.checked; await ctx.save();
           const id = f.riotId.value.trim();
           if (id && (!a.name || id !== a.name + '#' + a.tag || f.platform.value !== a.platform)) {
             try { await ctx.api('/api/tft/account', { method: 'POST', body: JSON.stringify({ riotId: id, platform: f.platform.value }) }); }
@@ -194,7 +285,16 @@
     },
     create(el, cfg, ctx) {
       el.classList.add('rk');
+      let lastR = null;
+      el.addEventListener('click', e => {
+        if (editing() || !lastR) return;
+        if (e.target.closest('.rk-items')) { openItemSheet(ctx); return; }
+        if (e.target.closest('.rk-top, .rk-hist, .rk-day')) openStats(ctx, lastR, cfg);
+      });
       const off = ctx.on('tftrank', r => {
+        lastR = r;
+        const live = r.inGame && r.live && r.live.gold != null ? r.live : null;
+        if (live && !cfg.noLive) { el.innerHTML = liveView(live); return; }
         const q = (r.queues || {})[cfg.queue || 'RANKED_TFT'];
         const hist = (r.history || []).filter(g => !cfg.queue || cfg.queue === 'RANKED_TFT' ? !g.queue || /RANKED_TFT$|^$/.test(g.queue) || g.placement : g.queue === cfg.queue).slice(0, 8);
         if (!q || !q.tier) {
@@ -231,6 +331,7 @@
               <span>${q.lp != null ? `${q.lp} ${q.rated ? 'puntos' : 'LP'}` : ''}${last && last.lpDelta != null && Date.now() - last.at < 3 * 3600e3 ? ` <em class="${last.lpDelta >= 0 ? 'up' : 'down'}">${last.lpDelta >= 0 ? '+' : ''}${last.lpDelta}</em>` : ''}</span>
               ${q.rated ? '' : `<i class="rk-bar"><u style="width:${lp}%"></u></i>`}
               <small>${(q.games || q.wins + q.losses) ? `${q.games || q.wins + q.losses} partidas` : ''}${avg ? ` · media ${avg.toFixed(1)}` : ''}${r.inGame ? ' · <b class="rk-live">EN PARTIDA</b>' : ''}${r.source ? ` · vía ${esc(r.source)}` : ''}</small></div></div>
+          ${dayLine(r.history || [])}
           ${hist.length ? `<div class="rk-hist">${hist.map(g => `<span class="p${g.placement || 0}" title="${g.placement ? g.placement + 'º' : '?'}${g.lpDelta != null ? ' · ' + (g.lpDelta > 0 ? '+' : '') + g.lpDelta + ' LP' : ''}">${g.placement || '·'}</span>`).join('')}</div>` : ''}`;
       });
       return { destroy: off };
