@@ -1,5 +1,14 @@
 # Off Deck — novedades
 
+## 1.15.0
+- **Rango TFT · modo partida**: mientras juegas, el widget cambia solo a una vista grande con tu oro, el **interés** que llevas (+1 por cada 10, hasta +5), lo que te falta para el siguiente, tu nivel y el tiempo de partida. Se puede desactivar en sus ajustes.
+- **Rango TFT · sesión de hoy**: debajo de tu liga sale cuántas partidas llevas hoy, los LP ganados o perdidos y tu posición media.
+- **Rango TFT · estadísticas**: al tocar el widget se abre una ficha con:
+  - lo de hoy y lo de las últimas partidas (posición media, % de top 4, % de victorias y racha);
+  - una gráfica de LP ganados y perdidos, y cuántas veces has quedado en cada puesto;
+  - un aviso amistoso si llevas 3 seguidas por debajo del 4º.
+- **Widget nuevo «Objetos TFT»**: chuleta de recetas del set actual. Tocas un componente y te enseña todos los objetos que salen con él; tocando uno, su descripción. También se abre desde el botón «⚔ Objetos» del modo partida.
+
 ## 1.14.0
 - **Widget «Baterías»**: muestra la batería de ratón, teclado, auriculares y mandos, con una barra de color y un ⚡ si se están cargando.
   - Lee los aparatos **Bluetooth** que enseñan su batería en Windows y los de **Logitech** a través de G HUB (receptor Lightspeed incluido).

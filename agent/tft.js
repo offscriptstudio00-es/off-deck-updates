@@ -7,7 +7,7 @@ const path = require('path');
 const SOURCES = { latest: 'https://raw.communitydragon.org/latest/cdragon/tft/es_es.json', pbe: 'https://raw.communitydragon.org/pbe/cdragon/tft/es_es.json' };
 const assetsFor = src => `https://raw.communitydragon.org/${src}/game/`;
 let ASSETS = assetsFor('latest');
-const FORMAT = 4;          // si cambia, se vuelven a descargar los datos
+const FORMAT = 5;          // si cambia, se vuelven a descargar los datos
 const BASE_ITEMS = ['TFT_Item_BFSword', 'TFT_Item_RecurveBow', 'TFT_Item_NeedlesslyLargeRod', 'TFT_Item_TearOfTheGoddess',
   'TFT_Item_ChainVest', 'TFT_Item_NegatronCloak', 'TFT_Item_GiantsBelt', 'TFT_Item_SparringGloves', 'TFT_Item_Spatula', 'TFT_Item_FryingPan'];
 
@@ -76,7 +76,9 @@ function slim(raw, set) {
       else if (Array.isArray(i.composition) && i.composition.length === 2 && /^TFT_Item_/.test(a)) kind = 'full';
       else if (new RegExp(`^(TFT|DA_?)${n}_`, 'i').test(a) && /Item/i.test(a)) kind = 'set';
       if (!kind) return null;
-      return { id: a, name: clean(i.name), icon: icon(i.icon), kind, traits: i.associatedTraits || [] };
+      const from = Array.isArray(i.composition) && i.composition.length === 2 ? i.composition : undefined;
+      const desc = clean(i.desc).replace(/\s+/g, ' ').slice(0, 220) || undefined;
+      return { id: a, name: clean(i.name), icon: icon(i.icon), kind, traits: i.associatedTraits || [], from, desc };
     })
     .filter(Boolean)
     // Emblemas: solo los de sinergias de este set
