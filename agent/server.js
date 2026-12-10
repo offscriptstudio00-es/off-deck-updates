@@ -9,7 +9,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const VERSION = '1.13.0';   // se sincroniza con package.json: npm run sync-version
+const VERSION = '1.14.0';   // se sincroniza con package.json: npm run sync-version
 const ROOT = path.join(__dirname, '..');
 const PANEL_DIR = path.join(ROOT, 'panel');
 const DATA_DIR = process.env.OFFDECK_DATA_DIR || path.join(ROOT, 'data');
@@ -44,6 +44,8 @@ const riot = require('./riot');
 const notifs = require('./notifs');
 const ox = require('./offscript');
 const auto = require('./automations');
+const battery = require('./battery');
+const svc = require('./status');
 
 // ---------- datos en disco ----------
 function readJSON(file, fallback) {
@@ -432,6 +434,7 @@ route('GET', '/api/stream', (req, res) => {
   w('focus', focus.state());
   w('tftrank', riot.state);
   w('notifs', notifs.state);
+  w('battery', battery.state);
   w('prior', ox.state.prior);
   w('hoi', ox.state.hoi);
   w('autostate', auto.state);
@@ -603,6 +606,32 @@ route('PUT', '/api/prios', async (req, res) => {
   send(res, 200, { ok: true });
 });
 route('GET', '/api/notifs', (req, res) => send(res, 200, notifs.state));
+
+// ---------- Batería de periféricos ----------
+route('GET', '/api/battery', (req, res) => send(res, 200, battery.state));
+route('POST', '/api/battery/refresh', (req, res) => { battery.refresh(); send(res, 200, { ok: true }); });
+battery.on('change', s => { broadcast('battery', s); auto.onBattery(s.devices); });
+battery.on('low', d => {
+  const what = { mouse: 'El ratón', keyboard: 'El teclado', headset: 'Los auriculares', gamepad: 'El mando' }[d.kind] || d.name;
+  broadcast('alert', { text: `🔋 ${d.name}: ${d.pct}%`, t: Date.now() });
+  offi.say(`${what} está al ${d.pct}%… ¡a cargar! 🔋`);
+});
+battery.start();
+
+// ---------- Estado de servicios ----------
+svc.setPlatform(() => { const a = riot.account && riot.account(); return (a && a.platform) || 'euw1'; });
+route('GET', '/api/svc/catalog', (req, res) => send(res, 200, { catalog: svc.catalog, defaults: svc.DEFAULT }));
+route('POST', '/api/svc', async (req, res) => {
+  const { items, force } = await readBody(req, 8192);
+  send(res, 200, await svc.want(Array.isArray(items) ? items.slice(0, 30) : svc.DEFAULT, !!force));
+});
+route('POST', '/api/svc/open', async (req, res) => {
+  const { url } = await readBody(req, 1024);
+  if (!/^https:\/\/downdetector\.es\//.test(url || '')) return send(res, 400, { error: 'Enlace no válido' });
+  sys.open({ type: 'url', url }); send(res, 200, { ok: true });
+});
+svc.on('change', s => { broadcast('svc', s); auto.onServices(s.items); });
+svc.start(() => auto.ruleServices());
 
 // ---------- Gestor de ventanas ----------
 const WIN_OPS = new Set(['next', 'left', 'right', 'max', 'min', 'center', 'close']);

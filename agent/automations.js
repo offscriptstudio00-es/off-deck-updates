@@ -84,6 +84,24 @@ auto.onStats = s => {
 auto.onFocus = d => { if (d && d.phase === 'focus') check('focus-done', () => true); };
 auto.onTftGame = g => check('tft-game', t => !t.max || (g.placement && g.placement <= +t.max) || (t.min && g.placement >= +t.min), g.placement ? g.placement + 'º' : '');
 auto.onNotif = n => check('notif', t => !t.app || norm(n.app).includes(norm(t.app)) || norm(n.title).includes(norm(t.app)), n.app);
+const batLow = new Set(), svcBad = new Map();
+auto.onBattery = list => {
+  for (const r of rules) if (r.on && r.trigger && r.trigger.type === 'battery-low') for (const d of list || []) {
+    if (d.pct == null) continue;
+    const k = r.id + '|' + d.id, lim = +r.trigger.limit || 20;
+    if (r.trigger.app && !norm(d.name).includes(norm(r.trigger.app))) continue;
+    if (!d.charging && d.pct <= lim) { if (!batLow.has(k)) { batLow.add(k); fire(r, `${d.name} ${d.pct}%`); } }
+    else if (d.charging || d.pct > lim + 3) batLow.delete(k);
+  }
+};
+auto.onServices = items => {
+  for (const it of items || []) {
+    const bad = ['major', 'down', 'minor'].includes(it.level), was = svcBad.get(it.id);
+    svcBad.set(it.id, bad);
+    if (bad && was === false) check('service-down', t => !t.svc || t.svc === it.id, `${it.name}: ${it.text}`);
+  }
+};
+auto.ruleServices = () => rules.filter(r => r.on && r.trigger && r.trigger.type === 'service-down').map(r => r.trigger.svc || '').filter(Boolean);
 auto.onStart = () => setTimeout(() => check('start', () => true), 8000);
 
 // Hora: se comprueba cada 20 s y dispara una vez al llegar al minuto
