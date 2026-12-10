@@ -1,5 +1,15 @@
 # Off Deck — novedades
 
+## 1.14.0
+- **Widget «Baterías»**: muestra la batería de ratón, teclado, auriculares y mandos, con una barra de color y un ⚡ si se están cargando.
+  - Lee los aparatos **Bluetooth** que enseñan su batería en Windows y los de **Logitech** a través de G HUB (receptor Lightspeed incluido).
+  - Avisa en el panel cuando un aparato baja del 20 % y del 10 %, y OFFI te lo recuerda.
+- **Widget «Estado de servicios»**: dice si Discord, League/TFT, Steam, Spotify, YouTube, WhatsApp y otros 14 servicios funcionan.
+  - Usa las páginas de estado oficiales cuando las hay. Si no, comprueba si el servicio responde desde tu PC, y si no responde nada avisa de que el problema es tu conexión.
+  - Al tocar un servicio se abre su página de **Downdetector** en el PC, con los reportes de la gente. Downdetector solo da sus datos con un plan de empresa de pago, por eso no se leen dentro del panel.
+  - Puedes añadir otras webs de estado.
+- Dos disparadores nuevos en *Automatizar*: **batería baja de un periférico** y **un servicio se cae**.
+
 ## 1.13.0
 - **Cinco máscaras nuevas** (ya son ocho):
   - **Terminal**: consola verde de las de antes, con barras de texto, cursor parpadeante y líneas de barrido.

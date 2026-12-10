@@ -12,7 +12,7 @@
   const LAYOUT_QUERY = DISPLAY_ID ? `?display=${encodeURIComponent(DISPLAY_ID)}` : '';
   const layoutApiUrl = () => '/api/layout' + LAYOUT_QUERY;
   const CLIENT_ID = Math.random().toString(36).slice(2);
-  const PANEL_VERSION = '1.13.0';   // se sincroniza con package.json: npm run sync-version
+  const PANEL_VERSION = '1.14.0';   // se sincroniza con package.json: npm run sync-version
   const THEMES = [['noche', 'Noche'], ['cafe', 'Café'], ['papel', 'Papel'], ['neon', 'Neón'], ['bosque', 'Bosque'],
     ['minimal', 'Minimal'], ['minimal-negro', 'Minimal negro'], ['elegante', 'Elegante'], ['marfil', 'Marfil'], ['nordico', 'Nórdico']];
   const THEME_FONTS = { elegante: 'serif', marfil: 'serif', nordico: 'grotesk', minimal: 'grotesk', 'minimal-negro': 'grotesk' };
@@ -1010,6 +1010,8 @@
   // ---------- Automatizaciones: lo que toca a la pantalla (página, tema, reposo, avisos) ----------
   let autoTheme = null;
   on('autostate', st => { const t = st && st.theme; if (t !== autoTheme) { autoTheme = t; if (layout) applyTheme(autoTheme || layout.theme); } });
+  on('alert', a => { if (a && a.text && Date.now() - (a.t || 0) < 30000) toast(a.text); });
+  let svcCat = null;
   on('auto', f => {
     if (!f || Date.now() - (f.t || 0) > 30000 || !layout) return;
     if (f.theme !== undefined && f.theme) { autoTheme = f.theme; applyTheme(f.theme); }
@@ -1018,7 +1020,7 @@
     if (f.toast) toast('⚡ ' + f.toast);
   });
   const TRIGGERS = [['time', '🕒 A una hora'], ['app-open', '▶️ Al abrir una app'], ['app-close', '⏹️ Al dejar de usar una app'], ['music-start', '🎵 Al empezar a sonar música'], ['music-stop', '🔇 Al parar la música'],
-    ['temp-high', '🌡️ Temperatura alta'], ['cpu-high', '🔥 CPU muy cargada'], ['focus-done', '🍅 Al terminar un bloque de Pomodoro'], ['tft-game', '♟️ Al terminar una partida de TFT'], ['notif', '🔔 Al llegar una notificación'], ['start', '💻 Al encender el PC']];
+    ['temp-high', '🌡️ Temperatura alta'], ['cpu-high', '🔥 CPU muy cargada'], ['focus-done', '🍅 Al terminar un bloque de Pomodoro'], ['tft-game', '♟️ Al terminar una partida de TFT'], ['notif', '🔔 Al llegar una notificación'], ['battery-low', '🔋 Batería baja de un periférico'], ['service-down', '🌐 Un servicio se cae (Discord, Steam…)'], ['start', '💻 Al encender el PC']];
   const AUTO_ACTIONS = [['page', 'Ir a página'], ['theme', 'Cambiar tema'], ['rest', 'Activar modo reposo'], ['notify', 'Aviso en pantalla'], ['say', 'Que OFFI diga algo'], ['brightness', 'Brillo del monitor'],
     ['app', 'Abrir app'], ['url', 'Abrir web'], ['media', 'Música'], ['audio', 'Salida de audio'], ['discord', 'Discord'], ['obs', 'OBS'], ['window', 'Ventanas'], ['keys', 'Atajo de teclado'], ['webhook', 'Petición web / luces'], ['wait', 'Esperar'], ['system', 'Bloquear / suspender']];
   const AUTO_TEMPLATES = [
@@ -1037,6 +1039,8 @@
     if (t.type === 'cpu-high') return `<div class="two"><label>Más del (%)<input name="t_limit" type="number" min="30" max="100" value="${v('limit') || 90}"></label><label>Durante (s)<input name="t_secs" type="number" min="5" max="600" value="${v('secs') || 30}"></label></div>`;
     if (t.type === 'tft-game') return `<label>Solo si quedo en el top<select name="t_max">${[['', 'Siempre'], ['1', 'Top 1'], ['4', 'Top 4']].map(([k, n]) => `<option value="${k}" ${String(t.max || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
     if (t.type === 'notif') return `<label>De la app (opcional)<input name="t_app" value="${v('app')}" placeholder="WhatsApp, Discord…"></label>`;
+    if (t.type === 'battery-low') return `<div class="two"><label>Cuando baje del (%)<input name="t_limit" type="number" min="5" max="90" value="${v('limit') || 20}"></label><label>Aparato (opcional)<input name="t_app" value="${v('app')}" placeholder="Ratón, auriculares…"></label></div>`;
+    if (t.type === 'service-down') return svcCat ? `<label>Servicio<select name="t_svc">${Object.entries(svcCat).map(([k, c]) => `<option value="${k}" ${t.svc === k ? 'selected' : ''}>${esc2(c.name)}</option>`).join('')}</select></label><small class="muted">Se mira cada 3 minutos en la página de estado oficial o comprobando si responde.</small>` : `<label>Servicio<input name="t_svc" value="${v('svc') || 'discord'}"></label>`;
     return '';
   }
   const esc2 = x => String(x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1056,6 +1060,7 @@
     return window.OD.steps.read(type, box, data);
   }
   async function openAutomations() {
+    if (!svcCat) api("/api/svc/catalog").then(c => { svcCat = c.catalog; }).catch(() => {});
     let rules = [];
     try { rules = await api('/api/automations'); } catch (err) { return toast(err.message); }
     const data = { apps: null, outputs: null, pages: layout.pages.map(p => ({ id: p.id, name: p.name })) };

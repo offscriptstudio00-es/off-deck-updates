@@ -413,6 +413,100 @@
     },
   };
 
+  // ======================= BATERÍAS =======================
+  const BAT_ICO = { mouse: '🖱️', keyboard: '⌨️', headset: '🎧', gamepad: '🎮', watch: '⌚', other: '🔋' };
+  W.battery = {
+    name: 'Baterías', desc: 'La batería de ratón, teclado, auriculares y mandos (Bluetooth y Logitech G HUB)', size: [4, 3], min: [2, 2],
+    fields: [
+      { key: 'hide', label: 'Ocultar estos aparatos (nombres separados por comas)', placeholder: 'Ej.: AirPods, Mando' },
+      { key: 'note', type: 'note', label: 'Se leen solos los aparatos Bluetooth que muestran la batería en Windows, y los de Logitech si tienes G HUB abierto. Avisa al 20 % y al 10 %.' },
+    ],
+    create(el, cfg, ctx) {
+      el.classList.add('bt');
+      const paint = d => {
+        if (!d) return;
+        const hide = String(cfg.hide || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+        const list = (d.devices || []).filter(x => !hide.some(h => x.name.toLowerCase().includes(h)));
+        if (!list.length) {
+          el.innerHTML = `<div class="empty"><span class="w-ico">🔋</span><small class="muted">${d.at ? 'No veo ningún aparato con batería' : 'Buscando aparatos…'}</small><button class="bt-why">¿Qué aparatos salen?</button></div>`;
+          return;
+        }
+        el.classList.toggle('few', list.length <= 2);
+        el.innerHTML = `<div class="bt-list">${list.map(x => {
+          const lv = x.pct == null ? 'na' : x.pct <= 20 ? 'low' : x.pct <= 50 ? 'mid' : 'ok';
+          return `<div class="bt-row ${lv}${x.charging ? ' chg' : ''}" title="${esc(x.src || '')}"><span class="bt-ico">${BAT_ICO[x.kind] || '🔋'}</span><div class="bt-mid"><b>${esc(x.name)}</b><i><u style="width:${Math.max(3, x.pct || 0)}%"></u></i></div><span class="bt-pct">${x.pct == null ? '–' : x.pct + '%'}${x.charging ? '<em>⚡</em>' : ''}</span></div>`;
+        }).join('')}</div>`;
+      };
+      el.addEventListener('click', e => {
+        if (!e.target.closest('.bt-why') || editing()) return;
+        ctx.sheet('Batería de los periféricos', b => {
+          b.innerHTML = `<p>Off Deck lee la batería de:</p><ul class="dc-steps">
+            <li><b>Aparatos Bluetooth</b> (auriculares, ratones, teclados, mandos): los que en Windows, en <i>Configuración → Bluetooth y dispositivos</i>, enseñan el porcentaje.</li>
+            <li><b>Logitech</b> con receptor Lightspeed o Bluetooth: deja <b>G HUB</b> abierto (puede estar minimizado).</li></ul>
+            <p class="muted">Razer Synapse, SteelSeries GG, Corsair iCUE y los mandos con el adaptador inalámbrico de Xbox no dejan leer la batería desde fuera. Si usas alguno, dímelo y miro cómo sacarlo.</p>
+            <button class="pick primary" data-r><strong>Buscar otra vez</strong><span>Vuelve a mirar los aparatos ahora</span></button>`;
+          b.querySelector('[data-r]').onclick = () => { post(ctx, '/api/battery/refresh').then(() => { ctx.toast('Buscando… tarda unos segundos'); ctx.closeSheet(); }).catch(err => ctx.toast(err.message)); };
+        });
+      });
+      const off = ctx.on('battery', paint);
+      return { destroy: off };
+    },
+  };
+
+  // ======================= ESTADO DE SERVICIOS =======================
+  const SVC = [['discord', 'Discord'], ['riot', 'League / TFT'], ['steam', 'Steam'], ['epic', 'Epic Games'], ['psn', 'PlayStation'], ['xbox', 'Xbox'], ['twitch', 'Twitch'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['netflix', 'Netflix'], ['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['x', 'X (Twitter)'], ['reddit', 'Reddit'], ['gmail', 'Gmail'], ['outlook', 'Outlook'], ['claude', 'Claude'], ['chatgpt', 'ChatGPT'], ['github', 'GitHub'], ['cloudflare', 'Cloudflare']];
+  const SVC_DEF = ['discord', 'riot', 'steam', 'spotify', 'youtube', 'whatsapp'];
+  const SVC_TXT = { ok: 'Funciona', minor: 'Con fallos', major: 'Caído', maint: 'En mantenimiento', down: 'No responde', unknown: 'Sin datos' };
+  W.services = {
+    name: 'Estado de servicios', desc: '¿Se ha caído Discord, Steam o el LoL? Páginas de estado oficiales + enlace a Downdetector', size: [4, 3], min: [2, 2],
+    fields: [
+      { key: 'note', type: 'note', label: 'Elige qué servicios vigilar. Tocar uno abre su página de Downdetector en el PC, con los reportes de la gente.' },
+      ...SVC.map(([k, n]) => ({ key: 'on_' + k, label: n, type: 'checkbox' })),
+      { key: 'custom', label: 'Otros (nombre=web de estado, separados por comas)', placeholder: 'Ej.: Notion=https://www.notion-status.com' },
+    ],
+    create(el, cfg, ctx) {
+      el.classList.add('sv');
+      if (!SVC.some(([k]) => ('on_' + k) in cfg)) for (const k of SVC_DEF) cfg['on_' + k] = true;
+      const items = () => {
+        const list = SVC.filter(([k]) => cfg['on_' + k]).map(([k]) => k);
+        for (const part of String(cfg.custom || '').split(',')) {
+          const m = part.match(/^\s*([^=]+?)\s*=\s*(https:\/\/\S+)\s*$/); if (m) list.push({ id: 'c:' + m[1].toLowerCase(), name: m[1], url: m[2] });
+        }
+        return list;
+      };
+      let data = null, busy = false;
+      const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ahora' : `hace ${m} min`; };
+      const paint = () => {
+        if (!data) { el.innerHTML = '<div class="empty"><small class="muted">Mirando…</small></div>'; return; }
+        const its = data.items || [];
+        const bad = its.filter(x => x.level !== 'ok' && x.level !== 'unknown').length;
+        el.innerHTML = `<div class="sv-top"><b class="${bad ? 'bad' : 'good'}">${data.offline ? '📡 Parece que tu PC no tiene internet' : bad ? `⚠️ ${bad} con problemas` : '✓ Todo funciona'}</b><button class="sv-re" aria-label="Actualizar">↻ <small>${ago(data.at)}</small></button></div>
+          <div class="sv-grid">${its.map(x => `<button class="sv-it lv-${x.level}" data-dd="${esc(x.dd || '')}" title="${esc(x.text || '')}"><i></i><span class="sv-n">${esc(x.icon || '')} ${esc(x.name)}</span><small>${esc(x.level === 'ok' ? SVC_TXT.ok : x.text || SVC_TXT[x.level])}</small></button>`).join('')}</div>`;
+      };
+      const load = force => {
+        if (busy) return; busy = true;
+        post(ctx, '/api/svc', { items: items(), force }).then(d => { data = d; paint(); }).catch(err => { if (!data) el.innerHTML = `<p class="hint">${esc(err.message)}</p>`; }).finally(() => { busy = false; });
+      };
+      el.addEventListener('click', e => {
+        if (editing()) return;
+        if (e.target.closest('.sv-re')) { load(true); return; }
+        const b = e.target.closest('.sv-it'); if (!b) return;
+        if (!b.dataset.dd) { ctx.toast(b.title || 'Sin enlace a Downdetector'); return; }
+        post(ctx, '/api/svc/open', { url: b.dataset.dd }).then(() => ctx.toast('Abriendo Downdetector en el PC')).catch(err => ctx.toast(err.message));
+      });
+      const off = ctx.on('svc', s => {
+        if (!s || !data) return;
+        const mine = new Set(items().map(x => typeof x === 'string' ? x : x.id));
+        const upd = (s.items || []).filter(x => mine.has(x.id)); if (!upd.length) return;
+        const map = new Map(data.items.map(x => [x.id, x])); for (const x of upd) map.set(x.id, x);
+        data = { items: [...map.values()], offline: s.offline, at: s.at }; paint();
+      });
+      paint(); load(false);
+      const id = setInterval(() => load(false), 180000);
+      return { destroy: () => { off(); clearInterval(id); } };
+    },
+  };
+
   // ======================= NOTIFICACIONES =======================
   W.notifs = {
     name: 'Notificaciones', desc: 'Los avisos de Windows (WhatsApp, Discord, correo…) en la tablet', size: [4, 3], min: [2, 2],
